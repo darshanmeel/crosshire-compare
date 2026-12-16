@@ -71,7 +71,7 @@ test("the profile: verdict with the engine's headline, columns, key candidates, 
   mount(<ProfilingPage />);
   expect(await screen.findByText("3,000 rows × 7 columns · key: emp_id · 0 duplicate rows")).toBeInTheDocument();
   const verdict = screen.getByRole("region", { name: "Profile result" });
-  expect(verdict).toHaveTextContent(/Key emp_id — unique on every row · 3,000 rows × 2 columns · 0 nulls · 0 duplicate rows/);
+  expect(verdict).toHaveTextContent(/Key emp_id - unique on every row · 3,000 rows × 2 columns · 0 nulls · 0 duplicate rows/);
   // the findings across the table (/findings), and the count of text columns that look like another type
   const pills = await within(verdict).findByRole("list", { name: "Table findings" });
   expect(pills).toHaveTextContent("1 text column looks like number");
@@ -145,7 +145,7 @@ test("a failed Profile says why and keeps the last profile; a stale one says so;
   mount(<><RailButton /><ProfilingPage /></>);
   expect(await screen.findByText(STALE)).toBeInTheDocument();
   expect(screen.getByText("Nothing up to 4 columns is unique").closest(".callout")).toHaveClass("warn");
-  expect(screen.getByText(/No key — nothing up to four columns is unique/)).toBeInTheDocument();
+  expect(screen.getByText(/No key - nothing up to four columns is unique/)).toBeInTheDocument();
   expect(screen.getByText("Nothing stands out - no nulls, no duplicates, no constant columns, no outliers.")).toBeInTheDocument();
   await userEvent.click(screen.getByRole("button", { name: "Profile" }));
   expect(await screen.findByText("Profile failed: date value out of range")).toHaveClass("note", "error");

@@ -983,7 +983,7 @@ def near_match(cells_path: str) -> pd.DataFrame:
     span = f"greatest(length({l}), length({r}), 1)"
     sql = (f'SELECT column_name AS "Column", count(*) AS "Mismatches", '
            f'round(avg({dist}), 2) AS "Avg edit distance", '
-           f'round(100 * avg(1 - least(1.0, {dist}::DOUBLE / {span})), 1) AS "Similarity %" '
+           f'round(100 * avg(1 - least(1.0, {dist}::DOUBLE / {span})), 2) AS "Similarity %" '
            f"FROM read_csv({lit(cells_path)}, all_varchar=true, quote='\"', escape='\"') "
            f"WHERE left_value IS NOT NULL OR right_value IS NOT NULL "   # null on both (Null = null off) is no near miss
            f'GROUP BY 1 ORDER BY "Similarity %" DESC')

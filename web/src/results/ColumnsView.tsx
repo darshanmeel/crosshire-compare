@@ -126,6 +126,7 @@ function PairsView({ run, r, matched, hash }: { run: RunView; r: LedgerRow; matc
     queryFn: () => api.get<Pairs>(`/api/results/${run.id}/pairs/${encodeURIComponent(col)}?limit=${PAIRS}`),
   });
   if (hash) return <p className="caption">{hash}</p>;
+  if (r.Role === "key") return <p className="caption">{col} is in the key: rows are paired on it, so its values agree on every paired row and there are no value pairs.</p>;
   if (r.Role !== "compared") return <p className="caption">{col} is not compared, so it has no value pairs.</p>;
   if (!n) return <p className="caption">All {num(matched)} paired rows agree on {col}.</p>;
   const d = q.data;

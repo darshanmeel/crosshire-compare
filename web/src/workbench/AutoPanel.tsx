@@ -1,6 +1,7 @@
 // web/src/workbench/AutoPanel.tsx - what Figure it all out settled on, at the top of the right area
 // until Dismiss, Compare now or a new Load: the key and whether it holds, how the columns paired, what
-// went to Skip, the types it changed. Nothing has run yet; Compare now runs exactly what the table shows.
+// went to Skip, the types it changed. Nothing has run yet; Compare now runs exactly what the table shows -
+// once the table changes (a Use, an edit) the panel says so and names the key in use.
 import { useEffect, useRef } from "react";
 import { setColumnView } from "../columns/tableView";
 import { useMutation, useQueryClient } from "@tanstack/react-query";
@@ -11,7 +12,7 @@ import { useCompareNow } from "../compare/useCompare";
 import { errorText, refreshSetup, useSetup, type KeysView } from "../setup/api";
 import { goToSection, setView } from "../shell/view";
 import { Icon } from "../ui/icons";
-import { Button, ErrorNote, num } from "../ui/kit";
+import { Button, Chip, ErrorNote, num } from "../ui/kit";
 import { focusOn, whenThere } from "./anchor";
 
 let shown = "";                     // the summary whose heading took focus last
@@ -49,14 +50,18 @@ export function AutoPanel() {
   const [left, right] = st.names;
   const repeats = a.key.length > 0 && a.key_unique === false;
   const steps = a.steps_added;
+  const changed = !!rev && a.rev !== rev;
+  const inUse = setup?.ready ? setup.keys.join(" + ") : a.key.join(" + ");     // the key Compare now runs on
   return (
     <section className="auto-panel" aria-labelledby="auto-h">
       <div className="auto-head">
         <span className="auto-label"><Icon name="sparkle" size="sm" />Auto · figured out in {secs.format(a.seconds)} s</span>
         <h2 id="auto-h" ref={h2} tabIndex={-1}>{autoHeading(a)}</h2>
       </div>
-      <p className="auto-line">Nothing has run yet. Compare now uses exactly what is below.</p>
-      {rev && a.rev !== rev && <p className="auto-line warn"><Icon name="alert" size="sm" />The table changed since - these are Auto's choices, not the table now.</p>}
+      {changed
+        ? <p className="auto-line warn"><Icon name="alert" size="sm" /><span>The table changed since - Compare now runs the table as it is now,
+            {inUse ? <> on the key <strong>{inUse}</strong></> : " with no key"}. Below are Auto's choices.</span></p>
+        : <p className="auto-line">Nothing has run yet. Compare now uses exactly what is below.</p>}
       {a.key.length ? (
         <div className={repeats ? "auto-key warn" : "auto-key"} role={repeats ? "alert" : undefined}>
           <span className="eyebrow">Key</span><span className="kn">{a.key.join(" + ")}</span>
@@ -84,7 +89,9 @@ export function AutoPanel() {
                   <span className="kn">{cols}</span>
                   <span className="say">unique in {left}: {k.unique_a ? "yes" : "no"} · unique in {right}: {k.unique_b ? "yes" : "no"}
                     {k.duplicate_rows > 0 && <> · {num(k.duplicate_rows)} rows repeat</>}</span>
-                  <Button size="sm" aria-label={`Use ${cols} as the key`} disabled={use.isPending} onClick={() => use.mutate(i)}>Use {cols}</Button>
+                  {cols === inUse
+                    ? <Chip tone="key">in use</Chip>
+                    : <Button size="sm" aria-label={`Use ${cols} as the key`} disabled={use.isPending} onClick={() => use.mutate(i)}>Use {cols}</Button>}
                 </li>
               );
             })}

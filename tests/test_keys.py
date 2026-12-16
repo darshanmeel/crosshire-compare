@@ -475,7 +475,7 @@ def test_zero_overlap_names_the_column_to_blame(tmp_path):
     assert "no values in common - none of a's name values found in b" in row["Why"]
     assert "number their rows" not in row["Why"]
     with_v = by[frozenset(("id", "v"))]
-    assert with_v["Overlap %"] == 100 and "100.0% of a's values found in b" in with_v["Why"]
+    assert with_v["Overlap %"] == 100 and "100.00% of a's values found in b" in with_v["Why"]
 
 
 def test_zero_overlap_of_shared_columns_blames_the_combination(tmp_path):

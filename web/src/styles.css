@@ -64,7 +64,8 @@ hr { border: 0; border-top: 1px solid var(--fs-border); margin: 4px 0; }
 .step:hover .t { color: var(--fs-accent); }
 .step .n { width: 24px; height: 24px; border-radius: 50%; display: grid; place-items: center; flex: none; font-family: var(--font-mono); font-size: 11px; border: 1px solid var(--fs-border2); background: var(--fs-panel); color: var(--fs-text3); }
 .step .t { display: block; font-weight: 500; font-size: 13px; line-height: 1.25; color: var(--fs-text2); }
-.step .s { display: block; font-family: var(--font-mono); font-size: 11px; line-height: 1.25; color: var(--fs-text3); }
+.step .s { display: block; font-family: var(--font-mono); font-size: 11px; line-height: 1.25; color: var(--fs-text3);
+  max-width: 220px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }   /* a long key: the actions stay on the rail's line */
 .step.done .n { background: var(--fs-text); border-color: var(--fs-text); color: var(--fs-panel); }
 .step.done .t { color: var(--fs-text); }
 .step.now .n, .step.run .n { border: 2px solid var(--fs-accent); background: var(--fs-accent-bg); color: var(--fs-accent); font-weight: 500; }

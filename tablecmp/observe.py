@@ -577,7 +577,7 @@ def column_notes(con, table: str, s: ColSpec, f: dict, top: pd.DataFrame, look: 
         notes.append(f"{c}: constant - one value on every {'filled ' if nulls else ''}row ({f['min']})")
     null_pct = nulls / rows * 100 if rows else 0.0
     if null_pct >= 5 or (nulls and ID_WORDS.search(c)):
-        notes.append(f"{c}: null on {null_pct:.1f}% of rows" if null_pct >= 0.1
+        notes.append(f"{c}: null on {null_pct:.2f}% of rows" if null_pct >= 0.1
                      else f"{c}: null on {n_of(nulls, 'row')} of {rows:,}")
     if f["share_filled"] >= NEAR_UNIQUE and f["shared"]:
         notes.append(f"{c}: nearly unique - {n_of(f['shared'], 'row')} "
@@ -593,7 +593,7 @@ def column_notes(con, table: str, s: ColSpec, f: dict, top: pd.DataFrame, look: 
         head = top.iloc[0]
         pct = int(head["Count"]) / rows * 100 if rows else 0.0
         if pct >= 95 and head["Value"] != "∅ null":
-            notes.append(f"{c}: {head['Value']} on {pct:.1f}% of rows")
+            notes.append(f"{c}: {head['Value']} on {pct:.2f}% of rows")
     if look:                        # the suggestion in its own words - taken, or not
         head, _, detail = look.partition(" · ")
         said = f"{c}: {'read as' if head == s.kind else 'looks like'} a {head}"
@@ -637,7 +637,7 @@ def column_notes(con, table: str, s: ColSpec, f: dict, top: pd.DataFrame, look: 
         notes.append(f"{c}: {' · '.join(bits)}")
     if pat and 90 <= pat["share"] < 100:
         ex = pat["examples"] + (["…"] if pat["more"] else [])
-        notes.append(f"{c}: {pat['share']:.1f}% of values are {pat['top']} - "
+        notes.append(f"{c}: {pat['share']:.2f}% of values are {pat['top']} - "
                      f"{pat['others']:,} {'is' if pat['others'] == 1 else 'are'} not ({', '.join(ex)})")
     return notes
 

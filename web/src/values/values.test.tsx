@@ -274,6 +274,21 @@ test("How values are read: the null-token and order captions are info buttons wh
 });
 
 const EXPR = { op: "custom expression", params: { expr: "case when x is null then 0 else x end" } as Record<string, string> };
+test("after a Remove, focus goes to the step now in its place or the one before - not the page, so Esc still closes", async () => {
+  setView({ pair: 1 });
+  const ONE = setup({ specs: [setup().specs[0], { ...SALARY, b_steps: SALARY.b_steps.slice(0, 1), b_said: SALARY.b_said.slice(0, 1) }] });
+  let popped = false;
+  server((url, init) => {
+    if (url === "/api/setup/steps" && init?.method === "POST" && JSON.parse(String(init.body)).action === "pop") popped = true;
+    return popped && (url === "/api/setup" || (url === "/api/setup/steps" && init?.method === "POST")) ? ONE : undefined;
+  });
+  mount(<ValuesEditor />);
+  await waitFor(() => expect(screen.getByRole("button", { name: "Remove step 2" })).toBeEnabled());
+  await userEvent.click(screen.getByRole("button", { name: "Remove step 2" }));
+  await waitFor(() => expect(screen.getByRole("button", { name: "Remove step 1" })).toHaveFocus());
+  expect(screen.queryByRole("button", { name: "Remove step 2" })).toBeNull();
+});
+
 const BOTH = { ...setup().specs[1], a_steps: [EXPR], b_steps: [EXPR], a_said: ["custom expression (x=…)"], b_said: ["custom expression (x=…)"] };
 
 test("both sides alike: one list, a short line, and every edit goes to both sides", async () => {

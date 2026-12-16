@@ -17,6 +17,11 @@ def test_pairs_count_a_columns_mismatches_most_frequent_first(c):
     assert 0 < len(d["pairs"]) <= 3
     ns = [p["n"] for p in d["pairs"]]
     assert ns == sorted(ns, reverse=True) and all(set(p) == {"a", "b", "n"} for p in d["pairs"])
+    # the Summary's third strip: the top five pairs as shares of the column's mismatches, the rest as "+N more"
+    five = c.get(f"/api/results/{run['id']}/pairs/{column}", params={"limit": 5}).json()
+    assert five["mismatches"] == bad and sum(p["n"] for p in five["pairs"]) <= bad
+    assert five["distinct"] >= len(five["pairs"]) and five["pairs"][:3] == d["pairs"]
+    assert c.get(f"/api/results/{run['id']}/pairs/{column}", params={"limit": 5}).json() == five    # held on the run
     assert c.get(f"/api/results/{run['id']}/pairs/nowhere").status_code == 404
     assert c.get(f"/api/results/{run['id']}/pairs/{column}", params={"limit": 0}).status_code == 422
 

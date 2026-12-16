@@ -3,7 +3,6 @@ rows shown, the run's files as Downloads lists them, the paired rows a save adds
 goes and the save itself, and which column cards and buckets a run opens with."""
 from __future__ import annotations
 
-import math
 import os
 import shutil
 import tempfile
@@ -11,7 +10,7 @@ from pathlib import Path
 
 from .compare import bucket_columns, have_paired, paired_path, side_labels
 from .outputs import drop_zip, save_target, verdict_of
-from .report import build_report
+from .report import build_report, pct_text
 from .sources import Side, work_dir
 from .sql import lit
 
@@ -38,21 +37,6 @@ def run_keys(run: dict) -> list[str]:
 
 def run_columns(run: dict) -> list[str]:
     return list(run["result"].columns_compared or run["cfg"]["compare_columns"])
-
-
-def pct_text(part: int, whole: int) -> str:
-    """`part` of `whole` as a percentage, two decimals - but never 0 or 100 when it is neither:
-    6 rows of 629,424 read 0.001 and 99.999, with as many decimals as that takes (up to 6)."""
-    if not whole:
-        return "0.00"
-    pct = part / whole * 100
-    if not 0 < part < whole or 0.005 <= pct <= 99.995:
-        return f"{pct:.2f}"
-    gap = min(pct, 100 - pct)
-    d = min(6, -math.floor(math.log10(gap)))
-    f = 10 ** d
-    v = math.ceil(pct * f) / f if pct < 50 else math.floor(pct * f) / f
-    return f"{v:.{d}f}".rstrip("0")
 
 
 def verdict_parts(run: dict, NA: str, NB: str) -> dict:

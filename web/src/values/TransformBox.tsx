@@ -1,4 +1,4 @@
-import { useState, type ReactNode } from "react";
+import { useRef, useState, type ReactNode } from "react";
 import { useMutation, useQuery } from "@tanstack/react-query";
 import { api } from "../api/client";
 import { marks } from "../ui/marks";
@@ -297,6 +297,7 @@ export function TransformBox({ s, pair: at, inline }: { s: SetupReady; pair?: nu
   const [draft, setDraft] = useState<{ op: string; params: Record<string, string> } | null>(null);
   const [err, setErr] = useState("");
   const [busy, setBusy] = useState(false);
+  const body = useRef<HTMLDivElement>(null);
   const check = useMutation({ mutationFn: (canon: string) => api.send<CheckView>("POST", "/api/setup/check", { canon }) });
   const labels = sideLabels(s.names[0], s.names[1]);
   const m = meta.data;
@@ -336,6 +337,16 @@ export function TransformBox({ s, pair: at, inline }: { s: SetupReady; pair?: nu
   const rebuild = (next: Step[]) => run(() => onEach(
     (w) => redo.mutateAsync({ canon, which: w, steps: next, was: was(w) }),
     (w) => redo.mutateAsync({ canon, which: w, steps: was(w), was: next })));
+  /** After a Remove its button is gone: focus goes to the step now in its place, else the one before, else
+   *  Find a step - once the list has redrawn - so it stays in the editor and Esc still closes it. */
+  const refocus = (at: number, n: number, tries = 60) => {
+    const root = body.current;
+    if (!root) return;
+    const bs = [...root.querySelectorAll<HTMLButtonElement>('.pipe button[aria-label^="Remove step"]')];
+    if (bs.length < n && !bs.some((b) => b.disabled))
+      return (bs[Math.min(at, bs.length - 1)] ?? root.querySelector<HTMLElement>('input[aria-label="Find a step"]'))?.focus();
+    if (tries > 0) requestAnimationFrame(() => refocus(at, n, tries - 1));
+  };
   /** Both: one list from now on - the steps on screen go to the other side too. */
   const choose = async (v: Mode) => {
     setDraft(null);
@@ -377,7 +388,7 @@ export function TransformBox({ s, pair: at, inline }: { s: SetupReady; pair?: nu
 
   return (
     <>
-      <div className="panel-body">
+      <div className="panel-body" ref={body}>
         <Say spec={spec} labels={labels} />
         <div className="vx-sides">
           <Seg<Mode> label="Which side" value={mode} onChange={(v) => void choose(v)}
@@ -413,7 +424,8 @@ export function TransformBox({ s, pair: at, inline }: { s: SetupReady; pair?: nu
                 <Button size="sm" className="ico" aria-label={`Move step ${i + 1} up`} title="Move up" disabled={i === 0 || pending}
                   onClick={() => void rebuild(steps.map((x, j) => (j === i - 1 ? steps[i] : j === i ? steps[i - 1] : x)))}>↑</Button>
                 <Button size="sm" className="ico" aria-label={`Remove step ${i + 1}`} title="Remove" disabled={pending}
-                  onClick={() => void (i === steps.length - 1 ? run(() => stepsCall("pop")) : rebuild(steps.filter((_, j) => j !== i)))}><Icon name="x" size="sm" /></Button>
+                  onClick={() => void (i === steps.length - 1 ? run(() => stepsCall("pop")) : rebuild(steps.filter((_, j) => j !== i)))
+                    .then((ok) => ok && refocus(i, steps.length))}><Icon name="x" size="sm" /></Button>
               </div>
             </div>
           ))}

@@ -54,9 +54,10 @@ function RowsBody() {
 
 export function RowsDisclosure() {
   const s = useSetup().data;
-  const k = useKeys().data;
+  const ready = !!s?.ready;                  // before both sides are loaded the server answers 409: not asked
+  const k = useKeys(ready).data;
   const src = useSources().data;
-  const f = useFilters().data;
+  const f = useFilters(ready).data;
   const [bucket] = useBucketColumn();
   return (
     <Disclosure name="rows" n="03" title="Rows" answer={rowsAnswer(s, k, src, f, bucket)}

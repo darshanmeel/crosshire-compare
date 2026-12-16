@@ -2,7 +2,7 @@
 // anchors and where focus lands, Run settings from either view, and the Auto panel.
 import { act, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
-import { afterEach, expect, test } from "vitest";
+import { afterEach, expect, test, vi } from "vitest";
 import { useColumnView, setColumnView } from "../columns/tableView";
 import type { KeysView } from "../setup/api";
 import { RowsEditor } from "../keys/RowsEditor";
@@ -181,7 +181,11 @@ test("Auto with no key, and a table edited since Auto: said so", async () => {
   mount(<AutoPanel />);
   expect(await screen.findByRole("heading", { name: "No key found - nothing has run yet" })).toBeInTheDocument();
   expect(screen.getByText("No key found - rows will be matched by hashing the compared columns")).toBeInTheDocument();
-  expect(await screen.findByText("The table changed since - these are Auto's choices, not the table now.")).toBeInTheDocument();
+  const said = await screen.findByText(/The table changed since/);
+  expect(said).toHaveTextContent(
+    "The table changed since - Compare now runs the table as it is now, on the key emp_id. Below are Auto's choices.");
+  // one span beside the icon: the line is a flex row, so loose text and <strong> would each get its gap
+  expect(said.tagName).toBe("SPAN");
 });
 
 test("no Auto summary, or a run going: no panel", async () => {
@@ -210,11 +214,29 @@ test("the Auto actions: Compare now runs, Review columns presses Changed by Auto
   await waitFor(() => expect(calls.some(([u, i]) => u === "/api/compare" && i?.method === "POST")).toBe(true));
 });
 
+test("before both sides are loaded, the Rows fold does not ask for the key or the filters", async () => {
+  const calls = stubApi({ ...ROUTES, "/api/setup": () => ({ ready: false, names: ["A", "B"] }) });
+  mount(<RowsDisclosure />);
+  await waitFor(() => expect(calls.some(([u]) => u === "/api/setup")).toBe(true));
+  await screen.findByRole("button", { name: "Rows" });
+  expect(calls.map(([u]) => u.split("?")[0]).filter((u) => u === "/api/setup/keys" || u === "/api/setup/filters")).toEqual([]);
+});
+
 test("Change key, with the anchor mounted: the Rows fold opens and focus lands on the first key chip's Remove", async () => {
   stubApi({ ...ROUTES, "/api/compare": () => withAuto() });
   mount(<><Anchor /><AutoPanel /><RowsDisclosure /></>);
   await userEvent.click(await screen.findByRole("button", { name: "Change key" }));
   await waitFor(() => expect(screen.getByRole("button", { name: "Remove emp_id from the key" })).toHaveFocus());
+});
+
+test("Change key while the key is being checked (its controls disabled): focus lands on the key row itself", async () => {
+  stubApi({ ...ROUTES, "/api/compare": () => withAuto(), "/api/setup/keys": () => ({ ...KEYS, report: null }) });
+  const base = vi.mocked(fetch).getMockImplementation()!;
+  vi.mocked(fetch).mockImplementation((url, init) => String(url).includes("/keys/check") ? new Promise(() => {}) : base(url, init));
+  mount(<><Anchor /><AutoPanel /><RowsDisclosure /></>);
+  await userEvent.click(await screen.findByRole("button", { name: "Change key" }));
+  await waitFor(() => expect(screen.getByRole("group", { name: "Key" })).toHaveFocus());
+  expect(screen.getByRole("button", { name: "Remove emp_id from the key" })).toBeDisabled();
 });
 
 test("How values are read is a fold of its own on the setup: its answer line, and Ignore case in values inside", async () => {
@@ -240,6 +262,19 @@ test("Auto's other candidates: each with its uniqueness per side and Use, which 
   expect(screen.getByText(/unique in HR: yes · unique in PR: no · 5 rows repeat/)).toBeInTheDocument();
   await userEvent.click(screen.getByRole("button", { name: "Use last_name + salary as the key" }));
   await waitFor(() => expect(calls.some(([u, i]) => u === "/api/setup/keys/use" && JSON.parse(i!.body as string).picks[0] === 1)).toBe(true));
+});
+
+test("after Use, the panel names the key Compare now runs on and marks that candidate in use", async () => {
+  stubApi({ ...ROUTES, "/api/setup": () => setup({ rev: "2.b", keys: ["last_name", "salary"] }),
+    "/api/compare": () => withAuto({ candidates: [
+      { columns: ["emp_id"], unique_a: true, unique_b: true, distinct_a: 3000, distinct_b: 2985, duplicate_rows: 0 },
+      { columns: ["last_name", "salary"], unique_a: true, unique_b: true, distinct_a: 3000, distinct_b: 2985, duplicate_rows: 0 }] }) });
+  mount(<AutoPanel />);
+  const line = await screen.findByText(/The table changed since - Compare now runs the table as it is now/);
+  expect(line).toHaveTextContent("on the key last_name + salary. Below are Auto's choices.");
+  expect(screen.queryByText(/Compare now uses exactly what is below/)).toBeNull();
+  expect(screen.queryByRole("button", { name: "Use last_name + salary as the key" })).toBeNull();
+  expect(screen.getByText("in use")).toBeInTheDocument();
 });
 
 test("Auto stopped in the key search: the heading and the key line say so", async () => {

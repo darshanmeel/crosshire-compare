@@ -40,7 +40,7 @@ export function StepRail({ steps, actions, note }: { steps: RailStep[]; actions:
               <button type="button" className={`step ${s.state}`} onClick={s.go} disabled={!s.go}
                 aria-current={s.state === "now" || s.state === "run" ? "step" : undefined}>
                 <span className="n">{s.state === "done" ? <Icon name="check" size="sm" /> : s.state === "run" ? <i /> : i + 1}</span>
-                <span><span className="t">{s.title}</span><span className="s">{s.sub}</span></span>
+                <span><span className="t">{s.title}</span><span className="s" title={s.sub}>{s.sub}</span></span>
               </button>
             </li>
           </Fragment>

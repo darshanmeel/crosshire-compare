@@ -439,8 +439,13 @@ def write_xlsx(run: dict, name_a: str, name_b: str, path: Path, cap: int = XLSX_
                 wb.create_sheet(title).append(["All 0 rows."])
         dl, dr = read(f"{pair}__left_duplicates.csv"), read(f"{pair}__right_duplicates.csv")
         if dl and dr:
-            sql = (f"SELECT {lit(name_a)} AS Side, * FROM ({dl}) UNION ALL BY NAME "
-                   f"SELECT {lit(name_b)} AS Side, * FROM ({dr})")
+            # DuckDB matches names without case: a data column called side would clash with Side
+            taken = {r[0].lower() for q in (dl, dr) for r in con.execute(f"DESCRIBE ({q})").fetchall()}
+            side = "Side"
+            while side.lower() in taken:
+                side = f"_{side}"
+            sql = (f"SELECT {lit(name_a)} AS {ident(side)}, * FROM ({dl}) UNION ALL BY NAME "
+                   f"SELECT {lit(name_b)} AS {ident(side)}, * FROM ({dr})")
             _rows_sheet(wb, con, "Duplicate keys", sql, f"{pair}__left_duplicates.csv / {pair}__right_duplicates.csv",
                         number, cap)
         else:

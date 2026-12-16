@@ -28,14 +28,14 @@ export function UploadBox({ tag, staged, types, uploaded = false, onBusy }:
         {err && <ErrorNote>{err}</ErrorNote>}
       </div>
     );
-  const hint = tag === "P" ? "a wide or big table takes minutes — cut it down under Rows to read to try a slice"
-    : "any size — it is copied to the temp folder first";
+  const hint = tag === "P" ? "a wide or big table takes minutes - cut it down under Rows to read to try a slice"
+    : "any size - it is copied to the temp folder first";
   return (
     <div className="upload">
       <Dropzone accept={types.map((t) => "." + t).join(",")} label="CSV, JSON, Parquet or Excel file" onFile={(f) => up.mutate(f)}
         title={<><strong>Drop a CSV, JSON, Parquet or Excel file</strong> here</>} hint={hint} />
       {up.isPending ? <p className="caption" role="status">Uploading {up.variables?.name}…</p>
-        : staged && <p className="caption"><b className="staged">{staged}</b> is uploaded — press Load to read it</p>}
+        : staged && <p className="caption"><b className="staged">{staged}</b> is uploaded - press Load to read it</p>}
       {err && <ErrorNote>{err}</ErrorNote>}
     </div>
   );

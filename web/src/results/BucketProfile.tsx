@@ -41,6 +41,7 @@ export function BucketProfile({ run, buckets, first, sidedTip, top }:
   // Simple: the top values, as it always was; Extended adds each column's facts as pills
   const [depth, setDepth] = usePick<"simple" | "extended">("bucket_depth", "simple");
   const [tab, setTab] = usePick<string>(`bucket_tab_${bucket}`, "");
+  const [heldKey, setKey] = usePick<string>("bucket_key", "");        // the key column the key view shows, on every bucket
   const asked = picked ?? (top ? [top] : null);
   const ask = asked ? `${qs("add", asked)}${asked.length ? "&" : "?"}exact=true` : "";
   const q = useQuery({
@@ -63,6 +64,10 @@ export function BucketProfile({ run, buckets, first, sidedTip, top }:
   const counted = d ? inOrder(d.columns.filter((c) => now.includes(c.column)), now) : [];
   const p = counted.find((c) => c.column === tab) ?? counted[0];     // the tab left, or the first when it was removed
   const total = d ? d.groups.reduce((n, g) => n + g.items.length, 0) : 0;
+  // the key view: every key column offered, one shown - on Matched but different with its differing rows
+  const keyNames = d ? (d.by_key ? d.by_key.tables.map((t) => t.column) : (d.key_columns ?? []).map((k) => k.column)) : [];
+  const kc = keyNames.includes(heldKey) ? heldKey : keyNames[0];
+  const keyCol = d?.key_columns?.find((k) => k.column === kc);
   return (
     <section className="panel buckets" aria-label="Profile by bucket">
       <div className="panel-head">
@@ -76,7 +81,7 @@ export function BucketProfile({ run, buckets, first, sidedTip, top }:
             <Seg label="Column profile" mini value={depth} onChange={setDepth}
               options={[{ label: "Simple", value: "simple", title: "The top values of each column" },
                         { label: "Extended", value: "extended", title: "Nulls, distinct, top value, range, shapes, first and last characters and spellings - a side each" }]} />
-            <InfoTip label="About Profile by bucket" text="One column to start with: the one that differs most, or the key. Add more from the Columns menu, a tab each. On Matched but different, a column that differs is counted on the rows where it differs. Not compared columns show in orange. Paired rows count both sides, one-sided rows their own side." />
+            <InfoTip label="About Profile by bucket" text="The key view shows one key column at a time - pick it with the Key column buttons. Then one column to start with: the one that differs most, or the key. Add more from the Columns menu, a tab each. On Matched but different, a column that differs is counted on the rows where it differs. Not compared columns show in orange. Paired rows count both sides, one-sided rows their own side." />
           </div>
         </div>
         {sidedTip && <p className="caption">{marks(sidedTip)}</p>}
@@ -84,12 +89,16 @@ export function BucketProfile({ run, buckets, first, sidedTip, top }:
         {!d && !q.error && <Loading>Profiling…</Loading>}
         {d && (
           <>
-            {d.by_key && (
-              <>
-                <p className="bucket-line">{marks(d.by_key.title)}</p>
-                <OneKey tables={d.by_key.tables} runId={run.id} />
-                <p className="bucket-line">{marks(d.by_key.after)}</p>
-              </>
+            {kc && (
+              <div className="bucket-keyview">
+                <p className="bucket-line">{marks(d.by_key?.title ?? `**By key value** - the values of one key column at a time, on these rows`)}</p>
+                {keyNames.length > 1 && <Seg label="Key column" value={kc} onChange={setKey} options={keyNames.map((k) => ({ label: k, value: k }))} />}
+                {d.by_key
+                  ? <OneKey tables={d.by_key.tables} runId={run.id} held={kc} open={setKey} />
+                  : keyCol && <ValueDetail key={`${d.subset}:${kc}`} runId={run.id} column={kc} names={run.names} subset={d.subset} sides={keyCol.sides}
+                                           title={marks(keyCol.title)} where={`${where}, key view`} />}
+                {d.by_key && <p className="bucket-line">{marks(d.by_key.after)}</p>}
+              </div>
             )}
             {d.groups.length > 0 && (
               <div className="bucket-cols">
@@ -132,16 +141,15 @@ export const countMax = (n: number) => {
 };
 
 /** By key value: every key column's top five values at a glance, as Why they differ shows its pairs,
- *  then one key column in full - its bars and every value - picked with its card's Show button. */
-function OneKey({ tables, runId }: { tables: { column: string; title: string; table: Frame }[]; runId: string }) {
-  const [held, setHeld] = usePick<string>("bucket_key", "");
+ *  then one key column in full - its bars and every value - picked with the Key column buttons or its card's Show button. */
+function OneKey({ tables, runId, held, open }: { tables: { column: string; title: string; table: Frame }[]; runId: string; held: string; open: (k: string) => void }) {
   const t = tables.find((x) => x.column === held) ?? tables[0];
   if (!t) return null;
   return (
     <div className="bucket-keys one">
       {tables.length > 1 && (
         <div className="key-glance">
-          {tables.map((x) => <KeyTop key={x.column} frame={x.table} on={x.column === t.column} open={() => setHeld(x.column)} />)}
+          {tables.map((x) => <KeyTop key={x.column} frame={x.table} on={x.column === t.column} open={() => open(x.column)} />)}
         </div>
       )}
       <div><p className="caption">{marks(t.title)}</p><KeyBars frame={t.table} /><KeyTable runId={runId} column={t.column} /></div>

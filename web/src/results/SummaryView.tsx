@@ -85,6 +85,12 @@ function ColumnsPanel({ s, names, matched, runId, simple }: { s: Summary; names:
         <span className="sub">{hash ? "values present on one side only, per compared column" : `match measured on the ${num(matched)} paired rows`}{simple ? "" : " · open a row for every value"}</span>
         {!simple && <div className="actions"><RankKey /></div>}
       </div>
+      {!simple && (
+        <p className="caption vc-note">
+          Top values: <span className="sw a" />{NA} and <span className="sw b" />{NB} each show their own values, as % of that side's rows - not mismatches.
+          {!hash && <> <span className="sw d" />Mismatches: the value pairs that differ, {NA} → {NB}, as % of that column's mismatched rows.</>}
+        </p>
+      )}
       <div className="tblwrap">
         <table className="tbl cards" aria-label="Columns">
           <thead><tr>
@@ -92,7 +98,7 @@ function ColumnsPanel({ s, names, matched, runId, simple }: { s: Summary; names:
             {hash
               ? <><th className="num">Only in {NA}</th><th className="num">Only in {NB}</th><th /></>
               : <><th className="num">Matched</th><th className="num">Mismatched</th><th className="match-col">Match %</th></>}
-            {!simple && <><th className="vc-top-h">Top values · % of all rows</th><th><span className="sr-only">Open</span></th></>}
+            {!simple && <><th className="vc-top-h">Top values · % of each side's rows</th><th><span className="sr-only">Open</span></th></>}
           </tr></thead>
           <tbody>{shown.map((r, i) => {
             const on = !simple && open.includes(r.Column);
@@ -101,7 +107,7 @@ function ColumnsPanel({ s, names, matched, runId, simple }: { s: Summary; names:
                 <td className="m ca" data-label={NA}>{String(r[NA] ?? "-")}</td><td className="m cb" data-label={NB}>{String(r[NB] ?? "-")}</td>
                 <td data-label="Read as"><ReadAs text={String(r["Read as"] ?? "")} /></td>
                 {cell(r)}
-                {!simple && <><td data-label="Top values"><TopCell runId={runId} column={r.Column} names={names} /></td>
+                {!simple && <><td data-label="Top values"><TopCell runId={runId} column={r.Column} names={names} mismatched={hash ? 0 : bad(r)} /></td>
                 <td className="vc-acts">
                   <button type="button" className="icon-btn" aria-label={`Inspect ${r.Column}`} title={`Inspect ${r.Column} on Columns & values`}
                           onClick={() => { pickColumn(r.Column); setView({ tab: "columns" }); }}>

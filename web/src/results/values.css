@@ -16,10 +16,23 @@
 .vc-seg.ro { background: var(--fs-rank-other); }
 .vc-seg.rp { background: var(--fs-accent-edge); }
 .vc-seg.rnull { background: repeating-linear-gradient(135deg, var(--fs-text4) 0 1.5px, var(--fs-surface2) 1.5px 4px); }
+/* the pairs that differ (Summary, under the two sides): the differ tone, darkest first - lighter steps than the
+   side ramps, and a dashed edge on the track, so the strip is not read as a third side */
+.vc-seg.d1 { background: var(--fs-neg); } .vc-seg.d2 { background: color-mix(in srgb, var(--fs-neg) 78%, var(--fs-surface2)); }
+.vc-seg.d3 { background: color-mix(in srgb, var(--fs-neg) 58%, var(--fs-surface2)); }
+.vc-seg.d4 { background: color-mix(in srgb, var(--fs-neg) 40%, var(--fs-surface2)); }
+.vc-seg.d5 { background: color-mix(in srgb, var(--fs-neg) 24%, var(--fs-surface2)); }
+.vc-seg.d4, .vc-seg.d5 { box-shadow: inset 0 0 0 1px var(--fs-neg); min-width: 4px; }
+.vc-stack.d { outline: 1px dashed var(--fs-neg); outline-offset: 1px; }
+.sw.d { background: var(--fs-neg); }
+.vc-legend.d li { align-items: center; }
+.vc-legend.d svg { color: var(--fs-text4); flex: none; }
 .vc-null { font-style: italic; color: var(--fs-text3); font-family: var(--font-mono); }
 
 /* Summary: the strip per side */
 .tbl th.vc-top-h { min-width: 300px; }
+.vc-note { margin: 0; padding: 0 20px 10px; }
+.vc-note .sw { display: inline-block; width: 8px; height: 8px; border-radius: 2px; margin: 0 4px 0 2px; }
 .vc-cell { display: flex; flex-direction: column; gap: 8px; min-width: 280px; padding: 4px 0; }
 .vc-side { display: grid; grid-template-columns: 8px minmax(0, 1fr); gap: 8px; align-items: start; }
 .vc-side > .sw { display: block; width: 8px; height: 8px; border-radius: 2px; margin-top: 1px; }

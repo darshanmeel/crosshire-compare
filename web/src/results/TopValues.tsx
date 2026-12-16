@@ -3,8 +3,11 @@
 // dates), and the detail a row opens - the top ten as bars, every value as a paged table (also
 // Profile by bucket's view of a column, on one bucket's rows).
 import { Fragment, useEffect, useRef, useState, type ReactNode } from "react";
-import { errorText } from "../api/client";
+import { useQuery } from "@tanstack/react-query";
+import { api, errorText } from "../api/client";
+import { Icon } from "../ui/icons";
 import { Loading, num, pctText, Seg } from "../ui/kit";
+import type { Pairs } from "./types";
 import { Pager } from "./DistinctValues";
 import { Failed } from "./Failed";
 import { HIST_KINDS, axisMax, useValues, type Basis, type HistSide, type Side, type Subset, type ValueRow, type ValuesBody } from "./valuesApi";
@@ -85,8 +88,8 @@ function SideTop({ runId, column, side, name, seen }: { runId: string; column: s
   const h = d && HIST_KINDS.has(d.kind) ? d.hist.find((x) => x.side === side) : undefined;
   const why = q.error ? `Could not count the values: ${errorText(q.error)}` : "";
   return (
-    <div className="vc-side">
-      <span className={`sw ${side}`} title={name} />
+    <div className="vc-side" title={`${name}: its own values, % of ${name} rows`}>
+      <span className={`sw ${side}`} />
       {q.error ? <span className="dim" title={why}>-<span className="sr-only">{why}</span></span>
         : !d ? <span className="vc-wait" aria-hidden="true" />
         : h && h.bins.length ? <Histo hist={h} side={side} column={column} name={name} />
@@ -108,13 +111,59 @@ function useSeen() {
   return [ref, seen] as const;
 }
 
-/** The two sides' top values of one column, A above B - counted when the row comes into view. */
-export function TopCell({ runId, column, names }: { runId: string; column: string; names: [string, string] }) {
+/** GET /api/results/{run}/pairs/{column}?limit=5 - the same query (and cache) as Why they differ. */
+export const usePairs = (runId: string, column: string, enabled = true) =>
+  useQuery({ queryKey: ["results", runId, "pairs", column], enabled, staleTime: Infinity,
+             queryFn: () => api.get<Pairs>(`/api/results/${runId}/pairs/${encodeURIComponent(column)}?limit=5`) });
+
+/** The value pairs behind a column's mismatches: the top five A -> B pairs and the rest, as shares
+ *  of the column's mismatched rows - in the differ tone, under the two sides' own strips. */
+export function PairStrip({ body, column, names }: { body: Pairs; column: string; names: [string, string] }) {
+  const all = body.mismatches;
+  const top = body.pairs.slice(0, TOP);
+  const other = Math.max(0, all - top.reduce((t, p) => t + p.n, 0)), more = Math.max(0, body.distinct - top.length);
+  const parts = [...top.map((p, k) => ({ cls: `d${k + 1}`, n: p.n, label: `${p.a} → ${p.b}` })), { cls: "ro", n: other, label: `${num(more)} more` }]
+    .filter((p) => p.n > 0);
+  if (!all) return <span className="dim vc-none">no mismatches</span>;
+  return (
+    <div className="vc-strip">
+      <div className="vc-stack d" role="img" aria-label={`Mismatched values of ${column}, ${names[0]} → ${names[1]}: ${parts.map((p) => `${p.label} ${pct(p.n, all)}`).join(", ")}`}>
+        {parts.map((p, k) => <span key={k} className={`vc-seg ${p.cls}`} style={{ width: `${(100 * p.n) / all}%` }} />)}
+      </div>
+      <ul className="legend vc-legend d" aria-hidden="true">
+        {top.map((p, k) => (
+          <li key={k} title={`${p.a} → ${p.b}: ${num(p.n)} of ${num(all)} mismatched rows`}>
+            <i className={`vc-seg d${k + 1}`} />{clip(p.a)}<Icon name="arrow" size="sm" />{clip(p.b)} <strong>{pct(p.n, all)}</strong>
+          </li>
+        ))}
+        {more > 0 && other > 0 && <li className="dim">+{num(more)} more {pct(other, all)}</li>}
+      </ul>
+    </div>
+  );
+}
+
+function PairTop({ runId, column, names, seen }: { runId: string; column: string; names: [string, string]; seen: boolean }) {
+  const q = usePairs(runId, column, seen);
+  const why = q.error ? `Could not read the value pairs: ${errorText(q.error)}` : "";
+  return (
+    <div className="vc-side" title={`Mismatches: ${names[0]} value → ${names[1]} value, % of ${column}'s mismatched rows`}>
+      <span className="sw d" />
+      {q.error ? <span className="dim" title={why}>-<span className="sr-only">{why}</span></span>
+        : !q.data ? <span className="vc-wait" aria-hidden="true" />
+        : <PairStrip body={q.data} column={column} names={names} />}
+    </div>
+  );
+}
+
+/** The two sides' top values of one column, A above B - each side's own values as % of its own rows -
+ *  and, when the column has mismatches, the pairs that differ under them. Counted when the row comes into view. */
+export function TopCell({ runId, column, names, mismatched = 0 }: { runId: string; column: string; names: [string, string]; mismatched?: number }) {
   const [ref, seen] = useSeen();
   return (
     <div className="vc-cell" ref={ref}>
       <SideTop runId={runId} column={column} side="a" name={names[0]} seen={seen} />
       <SideTop runId={runId} column={column} side="b" name={names[1]} seen={seen} />
+      {mismatched > 0 && <PairTop runId={runId} column={column} names={names} seen={seen} />}
     </div>
   );
 }

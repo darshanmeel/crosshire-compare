@@ -39,8 +39,8 @@ type Fold = "cols" | "aside" | "warnings" | null;      // what the compact card 
 
 /** The line beside an empty card's Load button: where else a table can come from. */
 function loadHint(tag: Tag, f: SideForm, meta: Meta): ReactNode {
-  if (tag === "P") return <>then <strong>Profile</strong> — single-column figures first; combinations only when no column is unique by itself</>;
-  if (f.how === "path") return <>Read where it lies, never copied — any size</>;
+  if (tag === "P") return <>then <strong>Profile</strong> - single-column figures first; combinations only when no column is unique by itself</>;
+  if (f.how === "path") return <>Read where it lies, never copied - any size</>;
   if (f.how === "database") return <>Fetches the rows once, then reads them here</>;
   if (tag === "A") return <>A file on this machine reads in place from <strong>Path on disk{meta.filepick ? " → Browse…" : ""}</strong></>;
   const kinds = Object.entries(meta.kinds ?? {}).filter(([k]) => k !== "folder").map(([, label]) => label);

@@ -10,10 +10,13 @@ export type Summary = {
   distinct_keys?: number | null;        // distinct key values over both sides (key mode); counts[6] / [7] = duplicate key rows A / B
 };
 /** GET /api/results/{run}/buckets/{bucket} - the columns a bucket counts; their values come from /values with `subset`. */
+/** One column a bucket counts; differs: counted where this column differs. */
+export type BucketCol = { column: string; title: string; sides: ("a" | "b")[]; differs?: string };
 export type BucketBody = {
   bucket: string; subset: Subset;
   by_key: { title: string; tables: { column: string; title: string; table: Frame }[]; after: string } | null;
-  columns: { column: string; title: string; sides: ("a" | "b")[]; differs?: string }[];   // differs: counted where this column differs
+  columns: BucketCol[];
+  key_columns: BucketCol[];                                        // the key view's columns, one shown at a time
   empty: string;
   shown: string[]; groups: { title: string; tone?: "nc"; items: { name: string; label: string }[] }[];   // the plan's own, every column by kind
 };

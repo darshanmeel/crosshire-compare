@@ -1,6 +1,6 @@
 // The shared UI pieces, on the classes in styles.css. Each is a thin
 // wrapper over a real control: buttons are <button>, toggles say aria-pressed, groups say role="group".
-import { useEffect, useId, useRef, useState, type ButtonHTMLAttributes, type InputHTMLAttributes, type ReactNode, type TextareaHTMLAttributes } from "react";
+import { useEffect, useId, useLayoutEffect, useRef, useState, type ButtonHTMLAttributes, type CSSProperties, type InputHTMLAttributes, type ReactNode, type TextareaHTMLAttributes } from "react";
 import { copyText } from "./copy";
 import { Icon, type IconName } from "./icons";
 
@@ -75,8 +75,31 @@ export function Button({ variant = "default", size = "md", icon, iconAfter, coun
 export function MenuButton({ label, group, wide, className = "fchip", children, ...rest }:
   { label: ReactNode; group?: string; wide?: boolean; className?: string; children: ReactNode; "aria-label"?: string; title?: string }) {
   const [open, setOpen] = useState(false);
-  const box = useRef<HTMLDivElement>(null), btn = useRef<HTMLButtonElement>(null);
+  const [place, setPlace] = useState<CSSProperties>();
+  const box = useRef<HTMLDivElement>(null), btn = useRef<HTMLButtonElement>(null), pop = useRef<HTMLDivElement>(null);
   const id = useId();
+  // the panel stays inside the window and inside the nearest box that clips it (a .panel with overflow: hidden,
+  // a scroll root): moved sideways and narrowed to fit, opened upwards when there is more room above
+  useLayoutEffect(() => {
+    const el = pop.current, at = pop.current?.offsetParent ?? box.current;
+    if (!open || !el || !at) { setPlace(undefined); return; }
+    let L = 8, T = 8, R = innerWidth - 8, B = innerHeight - 8;
+    for (let p = box.current?.parentElement; p; p = p.parentElement) {
+      const cs = getComputedStyle(p);
+      if (cs.overflowX !== "visible" || cs.overflowY !== "visible") {
+        const q = p.getBoundingClientRect();
+        L = Math.max(L, q.left); R = Math.min(R, q.right); T = Math.max(T, q.top); B = Math.min(B, q.bottom);
+        break;
+      }
+    }
+    const r = el.getBoundingClientRect(), a = at.getBoundingClientRect(), s: CSSProperties = {};
+    const w = Math.min(r.width, R - L), left = Math.min(Math.max(r.left, L), R - w);
+    if (w < r.width || left !== r.left) Object.assign(s, { left: left - a.left, right: "auto", width: w });
+    const below = B - a.bottom - 6, above = a.top - T - 6;
+    if (r.height > below && above > below) Object.assign(s, { top: "auto", bottom: "calc(100% + 6px)", maxHeight: above });
+    else if (r.height > below) s.maxHeight = Math.max(below, 120);
+    setPlace(s);
+  }, [open]);
   useEffect(() => {
     if (!open) return;
     const away = (e: MouseEvent) => { if (!box.current?.contains(e.target as Node)) setOpen(false); };
@@ -90,7 +113,7 @@ export function MenuButton({ label, group, wide, className = "fchip", children, 
       <button ref={btn} type="button" className={className} aria-expanded={open} aria-controls={id} onClick={() => setOpen(!open)} {...rest}>
         {label}<Icon name="chevron" size="sm" />
       </button>
-      {open && <div className={wide ? "menu-pop wide" : "menu-pop"} id={id} role={group ? "group" : undefined} aria-label={group}>{children}</div>}
+      {open && <div ref={pop} className={wide ? "menu-pop wide" : "menu-pop"} style={place} id={id} role={group ? "group" : undefined} aria-label={group}>{children}</div>}
     </div>
   );
 }

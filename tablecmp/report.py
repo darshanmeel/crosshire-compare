@@ -2,6 +2,7 @@
 from __future__ import annotations
 
 import json
+import math
 import time
 
 import pandas as pd
@@ -237,7 +238,7 @@ def _key_row(res: Outcome, keys: list[str], name_a: str, name_b: str, notes: lis
         text += " - unique on both sides"
     floor = min(res.rows_left, res.rows_right)
     rate = res.matched_rows / floor * 100 if floor else 0.0
-    text += f" · {res.matched_rows:,} of {floor:,} matched ({rate:.1f}%)"
+    text += f" · {res.matched_rows:,} of {floor:,} matched ({rate:.2f}%)"
     why = next((n for n in notes if n.startswith("key:")), "")
     named, _, reason = why[len("key:"):].partition(" - ")     # "key: a + b - <reason>"
     if reason and set(named.strip().split(" + ")) == set(keys):
@@ -328,6 +329,21 @@ def _value_pairs(pairs: dict[str, pd.DataFrame], res: Outcome, top: int = 15) ->
     return '<div class="vp">' + "".join(cards) + "</div>"
 
 
+def pct_text(part: int, whole: int) -> str:
+    """`part` of `whole` as a percentage, two decimals - but never 0 or 100 when it is neither:
+    6 rows of 629,424 read 0.001 and 99.999, with as many decimals as that takes (up to 6)."""
+    if not whole:
+        return "0.00"
+    pct = part / whole * 100
+    if not 0 < part < whole or 0.005 <= pct <= 99.995:
+        return f"{pct:.2f}"
+    gap = min(pct, 100 - pct)
+    d = min(6, -math.floor(math.log10(gap)))
+    f = 10 ** d
+    v = math.ceil(pct * f) / f if pct < 50 else math.floor(pct * f) / f
+    return f"{v:.{d}f}".rstrip("0")
+
+
 def build_report(run: dict, A: Side, B: Side, name_a: str, name_b: str, limit: int = 500,
                  notes: list[str] | None = None, profile: dict | None = None) -> str:
     """The whole report as one HTML string. `notes` are Auto's decisions when Auto ran; `profile`
@@ -340,7 +356,7 @@ def build_report(run: dict, A: Side, B: Side, name_a: str, name_b: str, limit: i
     keys = list(res.keys or cfg["keys"]) if run["mode"] == "key" else []
     cols = list(res.columns_compared or cfg["compare_columns"])
     by_key = run["mode"] == "key"
-    pct = round(res.diff_rows / res.matched_rows * 100, 2) if res.matched_rows else 0.0
+    pct = pct_text(res.diff_rows, res.matched_rows)
     pairs = value_pairs(run)
     payload = summary_payload(run, A, B, name_a, name_b, notes)     # before write_summary: tolerated
     cap = min(limit, max(50, CELL_BUDGET // (len(cols) + len(keys) + 1)))

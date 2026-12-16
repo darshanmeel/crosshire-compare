@@ -11,6 +11,7 @@ import { serveKeyValues, serveValues, valuesBody } from "./testkit";
 import { BucketProfile } from "./BucketProfile";
 import { RankKey, StackStrip } from "./TopValues";
 import { marks } from "../ui/marks";
+import { MenuButton } from "../ui/kit";
 import { ResultsPage } from "./ResultsPage";
 import { ResultsView } from "./ResultsView";
 
@@ -70,6 +71,7 @@ const bucketBody = (bucket: string, url = "") => {
       : [{ column: "emp_id", title: "**emp_id** · key", sides: bucket === "left" ? ["a"] : ["a", "b"] },
          ...(bucket === "differ" ? [{ column: "salary", differs: "salary", title: "**salary** · :red[12 rows differ]", sides: ["a", "b"] }] : [])],
     empty: "",
+    key_columns: [{ column: "emp_id", title: "**emp_id** · key", sides: bucket === "left" ? ["a"] : ["a", "b"] }],
     shown: ["emp_id"], groups: [{ title: "Key columns", items: [{ name: "emp_id", label: "emp_id" }] },
                                 { title: "Compared columns", items: [{ name: "department", label: "department" }] }],
   };
@@ -343,6 +345,49 @@ test("Profile by bucket: a bucket opened for the first time never shows another 
   expect(calls.map(([u]) => u)).not.toContain("/api/results/r1/values?column=emp_id&subset=only_a&side=both&basis=all&size=10");
 });
 
+test("Profile by bucket: every key column is offered on every bucket, one shown at a time", async () => {
+  const calls: Call[] = [];
+  const two = (bucket: string, url: string) => {
+    const b = bucketBody(bucket, url);
+    const t = b.by_key?.tables[0];
+    return { ...b,
+      key_columns: ["emp_id", "region"].map((k) => ({ column: k, title: `**${k}** · key`, sides: ["a", "b"] })),
+      by_key: b.by_key && t ? { ...b.by_key, tables: [t, { column: "region", title: "**region** - top 1 values by rows that differ",
+        table: frame(["region", ...t.table.columns.slice(1)], [["EMEA", 30, 20, 40, 25, "salary"]]) }] } : null };
+  };
+  const base = serve(calls);
+  vi.stubGlobal("fetch", vi.fn(async (url: string, init?: RequestInit) => {
+    const b = url.match(/^\/api\/results\/r1\/buckets\/(\w+)(\?|$)/);
+    if (b) { calls.push([url, init]); return json(two(b[1], url)); }
+    return base(url, init);
+  }));
+  mount(<BucketProfile run={{ ...RUN, keys: ["emp_id", "region"] }} first="differ" sidedTip=""
+    buckets={[{ id: "differ", label: "Matched but different (649)" }, { id: "matched", label: "Keys matched (2,960)" }]} />);
+  // Matched but different: the Key column buttons and the cards' Show buttons pick the same key
+  const keys = await screen.findByRole("group", { name: "Key column" });
+  expect(within(keys).getByRole("button", { name: "emp_id" })).toHaveAttribute("aria-pressed", "true");
+  expect(screen.getByRole("list", { name: "emp_id - rows that differ by value" })).toBeInTheDocument();
+  await userEvent.click(within(keys).getByRole("button", { name: "region" }));
+  expect(await screen.findByRole("list", { name: "region - rows that differ by value" })).toBeInTheDocument();
+  expect(screen.getByRole("button", { name: "Shown below" })).toHaveAttribute("aria-pressed", "true");
+  await userEvent.click(screen.getByRole("button", { name: "Show emp_id" }));
+  expect(within(keys).getByRole("button", { name: "emp_id" })).toHaveAttribute("aria-pressed", "true");
+  // another bucket: the same picker, the key column's values on its rows
+  await userEvent.click(within(screen.getByRole("group", { name: "Bucket" })).getByRole("button", { name: "Keys matched (2,960)" }));
+  expect(await screen.findByRole("list", { name: "Top values of emp_id in Keys matched, key view" })).toBeInTheDocument();
+  await userEvent.click(within(screen.getByRole("group", { name: "Key column" })).getByRole("button", { name: "region" }));
+  expect(await screen.findByRole("list", { name: "Top values of region in Keys matched, key view" })).toBeInTheDocument();
+  expect(screen.queryByRole("list", { name: "Top values of emp_id in Keys matched, key view" })).toBeNull();
+  expect(calls.map(([u]) => u)).toContain("/api/results/r1/values?column=region&subset=matched&side=both&basis=all&size=10");
+});
+
+test("Profile by bucket with one key column: no picker, the key view still shows", async () => {
+  vi.stubGlobal("fetch", serve([]));
+  mount(<BucketProfile run={RUN} buckets={[{ id: "matched", label: "Keys matched (2,960)" }]} first="matched" sidedTip="" />);
+  expect(await screen.findByRole("list", { name: "Top values of emp_id in Keys matched, key view" })).toBeInTheDocument();
+  expect(screen.queryByRole("group", { name: "Key column" })).toBeNull();
+});
+
 test("Why they differ: the value pairs, near-match for all-different values, the one-sided pattern", async () => {
   const calls: Call[] = [];
   vi.stubGlobal("fetch", serve(calls));
@@ -393,12 +438,16 @@ test("Columns & values, its own tab: one column at a time, the rows it counts, a
   expect(within(pairs).getByText("10035.42")).toHaveClass("cb");
   expect(calls.map(([u]) => u)).toContain("/api/results/r1/pairs/salary?limit=25");
   await userEvent.click(within(panel).getByRole("button", { name: "Run near-match analysis" }));
-  expect(await within(panel).findByRole("table", { name: "Near-match analysis" })).toHaveTextContent("39.8%");
+  expect(await within(panel).findByRole("table", { name: "Near-match analysis" })).toHaveTextContent("39.80%");
   // by key value: the bars and every key value, as on Profile by bucket
   await userEvent.click(within(views).getByRole("button", { name: "By key value" }));
   expect(await within(panel).findByRole("list", { name: "emp_id - rows that differ by value" })).toBeInTheDocument();
   expect(calls.map(([u]) => u)).toContain("/api/results/r1/buckets/differ?exact=true");
   expect(await within(panel).findByRole("table", { name: "Every value of emp_id with rows that differ" })).toBeInTheDocument();
+  // a key column has no value pairs, and says why in a key's words
+  await userEvent.selectOptions(select, "emp_id");
+  await userEvent.click(within(within(panel).getByRole("group", { name: "Column views" })).getByRole("button", { name: "Value pairs & near-match" }));
+  expect(await within(panel).findByText(/^emp_id is in the key: rows are paired on it/)).toBeInTheDocument();
 });
 
 test("Inspect on a Columns row opens that column on Columns & values", async () => {
@@ -534,7 +583,15 @@ test("the Summary's top values: a strip of five a side, a histogram for numbers,
   vi.stubGlobal("fetch", serve(calls));
   mount(<ResultsView run={RUN} limit={1000} />);
   const table = await screen.findByRole("table", { name: "Columns" });
-  expect(within(table).getByRole("columnheader", { name: "Top values · % of all rows" })).toBeInTheDocument();
+  expect(within(table).getByRole("columnheader", { name: "Top values · % of each side's rows" })).toBeInTheDocument();
+  expect(screen.getByText(/each show their own values, as % of that side's rows - not mismatches\./)).toHaveTextContent(
+    "Mismatches: the value pairs that differ, HR → Right, as % of that column's mismatched rows.");
+  // a third strip on a column with mismatches: its value pairs as shares of its mismatched rows, the rest as more
+  expect(await within(table).findByRole("img", { name: "Mismatched values of department, HR → Right: Sales → Sales EMEA 38.58%, Finance → Finance & Control 32.34%, Engineering → Eng 29.08%" })).toBeInTheDocument();
+  expect(await within(table).findByRole("img", { name: "Mismatched values of salary, HR → Right: 10077.84 → 10035.42 0.31%, 318 more 99.69%" })).toBeInTheDocument();
+  expect(within(within(table).getAllByRole("row")[2]).getByText("+318 more 99.69%")).toBeInTheDocument();
+  expect(within(table).queryByRole("img", { name: /^Mismatched values of emp_id/ })).toBeNull();    // the key never differs
+  expect(calls.map(([u]) => u)).toContain("/api/results/r1/pairs/department?limit=5");
   expect(await within(table).findByRole("img", { name: "Top values of department on HR: Alpha 30.00%, Bravo 23.33%, Charlie 16.67%, Delta 10.00%, Echo 3.33%, 35 more 14.00%, null 2.67%" })).toBeInTheDocument();
   expect(await within(table).findByRole("img", { name: /^Top values of department on Right: Alpha 29\.94%/ })).toBeInTheDocument();
   expect(calls.map(([u]) => u)).toContain("/api/results/r1/values?column=department&side=a&basis=nonnull&size=5&bins=12");
@@ -618,4 +675,36 @@ test("a strip is drawn up to five values that never repeat, and six read as ever
   cleanup();
   strip(6);
   expect(screen.getByRole("img", { name: "Top values of id on HR: every value distinct · 6 values" })).toBeInTheDocument();
+});
+
+test("a menu panel stays inside the window and the panel that clips it, and opens upwards when there is more room above", async () => {
+  // jsdom's window is 1024 x 768; the panel keeps 8 px from its edges
+  const at = (left: number, top: number, width: number, height: number) => ({ left, top, width, height, right: left + width, bottom: top + height }) as DOMRect;
+  let rects: Record<string, DOMRect> = {};
+  const rect = vi.spyOn(HTMLElement.prototype, "getBoundingClientRect")
+    .mockImplementation(function (this: HTMLElement) { return rects[this.className.split(" ")[0]] ?? at(0, 0, 0, 0); });
+  const open = async () => {
+    await userEvent.click(screen.getByRole("button", { name: "Columns · 1 of 61" }));
+    return screen.getByText("names").parentElement!;
+  };
+  // right-aligned under a button near the left edge: it would start at -240, so it is moved right
+  rects = { menu: at(16, 100, 120, 34), "menu-pop": at(-240, 140, 560, 200) };
+  render(<MenuButton label="Columns · 1 of 61" wide><p>names</p></MenuButton>);
+  let pop = await open();
+  expect(pop).toHaveClass("menu-pop", "wide");
+  expect(pop.style.left).toBe("-8px");
+  expect(pop.style.top).toBe("");
+  cleanup();
+  // inside a 500 px panel that clips (overflow: hidden): narrowed to the panel and kept inside it, not pushed off the right
+  rects = { clip: at(500, 0, 500, 700), menu: at(860, 100, 140, 34), "menu-pop": at(440, 140, 560, 200) };
+  render(<div className="clip" style={{ overflowX: "hidden" }}><MenuButton label="Columns · 1 of 61" wide><p>names</p></MenuButton></div>);
+  pop = await open();
+  expect([pop.style.left, pop.style.width]).toEqual(["-360px", "500px"]);
+  cleanup();
+  // near the bottom of the window: opened upwards, as tall as the room above
+  rects = { menu: at(600, 700, 140, 34), "menu-pop": at(580, 740, 160, 300) };
+  render(<MenuButton label="Columns · 1 of 61"><p>names</p></MenuButton>);
+  pop = await open();
+  expect([pop.style.top, pop.style.bottom, pop.style.maxHeight, pop.style.left]).toEqual(["auto", "calc(100% + 6px)", "686px", ""]);
+  rect.mockRestore();
 });

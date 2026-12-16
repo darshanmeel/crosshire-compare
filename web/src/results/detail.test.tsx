@@ -182,7 +182,7 @@ test("near-match analysis opens a panel under the table", async () => {
   mount(<DiffRowsTab run={RUN} />);
   await userEvent.click(await screen.findByRole("button", { name: "Near-match analysis - formatting or real?" }));
   const panel = await screen.findByRole("region", { name: "Near-match analysis" });
-  expect(await within(panel).findByText("88.9%")).toBeInTheDocument();
+  expect(await within(panel).findByText("88.90%")).toBeInTheDocument();
   expect(calls.map(([u]) => u)).toContain("/api/results/r1/near-match");
   await userEvent.click(within(panel).getByRole("button", { name: "Close near-match analysis" }));
   expect(screen.queryByRole("region", { name: "Near-match analysis" })).toBeNull();

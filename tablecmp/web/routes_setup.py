@@ -567,6 +567,7 @@ def use_as_key(body: PicksIn, ws: Workspace = Depends(workspace)) -> dict:
         if not chosen:
             raise HTTPException(400, "Pick one or more of the suggestions first.")
         sw.put_table(ws, kg.with_key(sw.table(ws), chosen), drop=True)
+        ws.data["key_suggestions"] = sugg          # kept, so another of them can still be used
         error = _check_formats(ws, chosen)
     return _keys_view(ws, error)
 

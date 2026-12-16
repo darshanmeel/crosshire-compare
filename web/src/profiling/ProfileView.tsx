@@ -50,8 +50,8 @@ function Verdict({ p, name, made, stale, f }: { p: Profile; name: string; made: 
       </div>
       <p>
         {keys.length
-          ? <>Key {keys.map((k, i) => <span key={k}>{i > 0 && " + "}<code>{k}</code></span>)} — unique on every row</>
-          : <>No key — nothing up to four columns is unique</>}
+          ? <>Key {keys.map((k, i) => <span key={k}>{i > 0 && " + "}<code>{k}</code></span>)} - unique on every row</>
+          : <>No key - nothing up to four columns is unique</>}
         {" · "}<strong>{num(rows)}</strong> rows × <strong>{num(stats.length)}</strong> columns
         {" · "}<strong className={nulls ? "neg" : undefined}>{num(nulls)}</strong> nulls
         {dup !== undefined && <> · <strong className={dup !== "0" ? "neg" : undefined}>{dup}</strong> duplicate rows</>}

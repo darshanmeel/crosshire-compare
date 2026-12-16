@@ -67,10 +67,18 @@ def test_suggest_keys_is_a_job_and_use_as_key_ticks_it(c):
     assert s["said"]["tone"] == "success" and s["labels"][0] == "emp_id" and s["columns"][0] == "Key columns"
     assert c.post("/api/setup/keys/use", json={"picks": []}, headers=W).status_code == 400
     k = c.post("/api/setup/keys/use", json={"picks": [0]}, headers=W).json()
-    assert k["keys"] == ["emp_id"] and k["mode"] == "key" and k["suggestions"] is None and k["error"] == ""
+    assert k["keys"] == ["emp_id"] and k["mode"] == "key" and k["suggestions"] is not None and k["error"] == ""
     assert c.get("/api/setup").json()["rows"][0]["Role"] == "key"
     assert k["formats"] == [{"tone": "caption", "text": "Key formats checked (emp_id): the two sides write them alike.",
                              "apply": None}]
+
+
+def test_after_one_use_another_suggestion_can_still_be_used(c):
+    wait(c, c.post("/api/setup/keys/suggest", headers=W).json())
+    n = len(c.get("/api/setup/keys").json()["suggestions"]["rows"])
+    assert c.post("/api/setup/keys/use", json={"picks": [0]}, headers=W).status_code == 200
+    second = c.post("/api/setup/keys/use", json={"picks": [min(1, n - 1)]}, headers=W)
+    assert second.status_code == 200 and second.json()["keys"]
 
 
 def test_check_key_counts_on_both_sides(c):

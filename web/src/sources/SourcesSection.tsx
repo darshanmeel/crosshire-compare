@@ -35,7 +35,7 @@ function DatabaseCallout() {
   };
   return (
     <Callout icon="db" onDismiss={dismiss}>
-      <strong>SQL query</strong> reads exactly what you write — join, filter or cast on the warehouse side and compare the result.{" "}
+      <strong>SQL query</strong> reads exactly what you write - join, filter or cast on the warehouse side and compare the result.{" "}
       <strong>A table</strong> is read whole, then cut by <em>Rows to read</em> here. Either way the rows land in DuckDB once; comparing never goes back to the database.
     </Callout>
   );

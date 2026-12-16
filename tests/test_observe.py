@@ -153,14 +153,14 @@ def test_planted_column_notes(planted):
     notes = planted["notes"]
     assert "notes: empty - null on every row" in notes
     assert "company: constant - one value on every row (ACME)" in notes
-    assert "manager: null on 10.0% of rows" in notes
+    assert "manager: null on 10.00% of rows" in notes
     assert "emp_id: nearly unique - 4 rows share a value with another" in notes
     assert "cust_id: says identifier but 124 rows share a value" in notes
     assert ("department: 8 values - Engineering, Finance, Sales, Support, Legal, People, "
             "Marketing, Ops") in notes
     assert "cost_center: 4 values - CC-100, CC-200, CC-300, CC-400" in notes
     assert "status: 2 values - active, left" in notes
-    assert "status: active on 97.3% of rows" in notes
+    assert "status: active on 97.30% of rows" in notes
     # the 'read as' branch for a boolean, a number and a date - the suggestion's own words
     assert "is_active: read as a boolean - Y/N" in notes
     assert "salary: read as a number - 10,919.31 has thousands separators" in notes
@@ -183,7 +183,7 @@ def test_planted_column_notes(planted):
     assert len(lo) == len(hi) == 19 and "." not in lo + hi          # to the second, no microseconds
     assert out[0].endswith(" (1.5 × IQR) · lowest 1850-01-01 00:00:00 · highest 2099-05-05 10:00:00")
     assert "seen_at: 2 dates after today · 1 date before 1900" in notes
-    pat = _lines(notes, "emp_id: 99.7% of values are A9999 - 3 are not (")
+    pat = _lines(notes, "emp_id: 99.70% of values are A9999 - 3 are not (")
     assert len(pat) == 1 and pat[0].endswith(")") and "…" not in pat[0]
     assert all(v in pat[0] for v in ("E12", "E-0995", "0996E"))
     # nothing stands out about the columns that are plain
@@ -284,13 +284,13 @@ def test_the_other_forms_of_the_lines(tmp_path):
     notes = out["notes"]
     assert _lines(notes, "emp_id:") == ["emp_id: null on 1 row of 3,000"]        # under 0.1%
     assert _lines(notes, "cc:") == ["cc: constant - one value on every filled row (CC-100)",
-                                    "cc: null on 33.3% of rows"]
+                                    "cc: null on 33.33% of rows"]
     assert _lines(notes, "kind:") == ["kind: 15 values - cat00, cat01, cat02, cat03, cat04, cat05, "
                                       "cat06, cat07, cat08, cat09, cat10, cat11, …"]
     # 1..3000 with one -100,000: P25 = 750.75, P75 = 2,250.25, the low fence -1,498.5
     assert _lines(notes, "amount:") == ["amount: 1 outlier - below -1,498.50 (1.5 × IQR) · lowest -100,000",
                                         "amount: 1 negative value"]
-    assert _lines(notes, "code:") == ["code: 99.9% of values are A9999 - 4 are not (0030K, K-0020, K12, …)"]
+    assert _lines(notes, "code:") == ["code: 99.87% of values are A9999 - 4 are not (0030K, K-0020, K12, …)"]
     row = out["outliers"].set_index("Column").loc["amount"]
     assert row["Outliers"] == 1 and row["Low fence"] == "-1498.5" and row["High fence"] == "4499.5"
     assert "patterns: the 3 most common shapes per column are listed - more exist in code (5 shapes)" in notes
@@ -341,7 +341,7 @@ def test_raw_checks_fold_the_null_tokens(tmp_path):
     out = _measure(_side(_write(tmp_path / "tokens.csv", ["city"], rows)))
     st = out["stats"].iloc[0]
     assert st["Nulls"] == 5 and st["Distinct"] == 3
-    assert _lines(out["notes"], "city:") == ["city: null on 12.5% of rows",
+    assert _lines(out["notes"], "city:") == ["city: null on 12.50% of rows",
                                              "city: 3 values - Paris, London, Berlin"]
 
 

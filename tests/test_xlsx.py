@@ -83,3 +83,18 @@ def test_a_cap_and_formula_looking_text(tmp_path, monkeypatch):
     only = wb["Only in A"]
     assert [c.value for c in only[3]] == ["21", "=1+1", 5.0] and only["B3"].data_type == "s"
     run["con"].close()
+
+
+def test_duplicate_keys_beside_a_column_called_side(tmp_path, monkeypatch):
+    monkeypatch.setenv("COMPARE_WORK_DIR", str(tmp_path / "work"))
+    a = "id,side,amt\n1,buy,1\n1,buy,2\n2,sell,3\n"
+    b = "id,side,amt\n1,buy,1\n2,sell,3\n2,sell,4\n"
+    A, B = _side(tmp_path / "a.csv", "A", a), _side(tmp_path / "b.csv", "B", b)
+    specs = [ColSpec(canon="id", a_src="id", b_src="id"), ColSpec(canon="side", a_src="side", b_src="side"),
+             ColSpec(canon="amt", a_src="amt", b_src="amt", kind="number")]
+    run = run_comparison(A, B, _cfg(specs, ["id"], ["side", "amt"]), ReadOptions(tokens=("NULL", ""), trim=True), "sig")
+    path = out.write_xlsx(run, "A", "B", tmp_path / "r.xlsx")
+    rows = list(load_workbook(path)["Duplicate keys"].iter_rows(values_only=True))
+    assert rows[0][0] == "All 2 rows." and rows[1][0] == "_Side" and "side" in rows[1]
+    assert sorted(r[0] for r in rows[2:]) == ["A", "B"]
+    run["con"].close()

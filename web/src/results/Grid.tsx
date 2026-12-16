@@ -6,7 +6,7 @@ const COUNTS = /^(Rows|Count|Matched|Mismatches|Mismatched|Values only|Cells tha
 function shown(x: unknown, col: string): string {
   if (x == null) return "";
   if (typeof x === "number") {
-    if (col === "Match %" || col === "%" || col === "Similarity %") return `${x.toFixed(col === "Similarity %" ? 1 : 2)}%`;
+    if (col === "Match %" || col === "%" || col === "Similarity %") return `${x.toFixed(2)}%`;
     if (COUNTS.test(col)) return x.toLocaleString("en-US", { maximumFractionDigits: 2 });
   }
   return grouped(x);                       // a number value with its separators, its decimals as given

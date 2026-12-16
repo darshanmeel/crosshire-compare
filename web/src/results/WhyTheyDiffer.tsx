@@ -18,9 +18,9 @@ function nearLine(frame: Frame | undefined, column: string): string {
   const row = frame?.rows.find((r) => r[0] === column);
   const sim = row ? Number(row[frame!.columns.indexOf("Similarity %")]) : NaN;
   if (!Number.isFinite(sim)) return "Every mismatch is a different pair of values.";
-  if (sim >= 80) return `Every pair is different, but the values are ${sim}% alike on average - most likely formatting (spacing, case, separators) rather than data.`;
-  if (sim < 50) return `Every pair is different and the values are only ${sim}% alike on average - real differences, not formatting.`;
-  return `Every pair is different; the values are ${sim}% alike on average - check a few rows on the Differing rows tab.`;
+  if (sim >= 80) return `Every pair is different, but the values are ${sim.toFixed(2)}% alike on average - most likely formatting (spacing, case, separators) rather than data.`;
+  if (sim < 50) return `Every pair is different and the values are only ${sim.toFixed(2)}% alike on average - real differences, not formatting.`;
+  return `Every pair is different; the values are ${sim.toFixed(2)}% alike on average - check a few rows on the Differing rows tab.`;
 }
 
 export function WhyTheyDiffer({ run, s }: { run: RunView; s: Summary }) {

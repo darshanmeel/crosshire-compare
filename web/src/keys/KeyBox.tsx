@@ -137,7 +137,7 @@ export function KeyChips({ edit, short, children }: { edit: KeyEdit; short?: boo
   const line = short ? uniqueLine(k.report) : null;
   return (
     <>
-      <div className="row key-chips">
+      <div className="row key-chips" role="group" aria-label="Key">
         {mode === "key" && k.keys.map((name) => {
           const r = pairOf(name);
           return (

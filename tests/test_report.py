@@ -44,7 +44,7 @@ def test_report_key_row_quotes_auto_reason_only_for_the_key_that_ran(tmp_path, m
 
     # Auto chose emp_id and emp_id ran: the reason follows the match rate
     html = build_report(run, A, B, "hr", "payroll", limit=20, notes=["key: emp_id - name says identifier"])
-    assert "matched (" in key_row(html) and "· name says identifier" in key_row(html)
+    assert re.search(r"matched \(\d+\.\d\d%\)", key_row(html)) and "· name says identifier" in key_row(html)
 
     # the key was changed by hand after Auto: Auto's reason is for another key and must not be quoted
     for note in ("key: department - name says identifier",
@@ -59,3 +59,10 @@ def test_report_key_row_quotes_auto_reason_only_for_the_key_that_ran(tmp_path, m
     row = _key_row(run["result"], ["active", "emp_id"], "hr", "payroll",
                    ["key: emp_id + active - name says identifier"])
     assert row.startswith("active + emp_id - ") and "· name says identifier" in row.split("<details>")[0]
+
+
+def test_report_rows_that_differ_share_has_two_decimals(tmp_path, monkeypatch):
+    run, A, B = _run(tmp_path, monkeypatch)
+    run["result"].diff_rows = run["result"].matched_rows        # every paired row differs: 100.00%, not 100.0%
+    html = build_report(run, A, B, "hr", "payroll", limit=20)
+    assert re.search(r"rows \(100\.00%\) differ in", html) and not re.search(r"\(\d+\.\d%\)", html)

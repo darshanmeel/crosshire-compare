@@ -10,7 +10,7 @@ const DISCLOSURE: Record<string, DisclosureName> = { sources: "sources", rows: "
 
 /** What gets focus for each anchor: the disclosure's header, the Columns heading, the work folder. */
 const FOCUS: Record<string, string> = {
-  sources: "#sources-t", rows: "#rows-t", "rows-key": "#rows-b .key-chips :is(button, select)", "run-settings": "#work-folder", columns: "#cols-h",
+  sources: "#sources-t", rows: "#rows-t", "rows-key": "#rows-b .key-chips", "run-settings": "#work-folder", columns: "#cols-h",
   "rows-run": "#work-folder", "rows-top": "#rows-page h2",
 };
 
@@ -48,7 +48,10 @@ export function useAnchor() {
         if (window.scrollY) window.scrollTo({ top: 0, behavior: smooth() });
         box.scrollTo?.({ top: box.scrollTop + el.getBoundingClientRect().top - box.getBoundingClientRect().top, behavior: smooth() });
       } else el.scrollIntoView?.({ behavior: smooth(), block: "start" });
-      whenThere(FOCUS[anchor] ?? `#${anchor} :is(h2, h3)`, focusOn);
+      // the key's first control - while a key check runs they are all disabled and cannot take focus,
+      // so the key row itself takes it then
+      whenThere(FOCUS[anchor] ?? `#${anchor} :is(h2, h3)`, (el) =>
+        focusOn(anchor === "rows-key" ? el.querySelector<HTMLElement>(":is(button, select):not(:disabled)") ?? el : el));
     });
   }, [view, anchor]);
 }

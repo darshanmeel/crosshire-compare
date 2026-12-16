@@ -49,6 +49,10 @@ def test_a_bucket_counts_its_rows_and_adds_what_is_asked_for(c):
     assert left["by_key"] is None and left["empty"] == "" and left["subset"] == "only_a"
     assert left["columns"][0] == {"column": key, "differs": "", "title": f"**{key}** · key", "sides": ["a"]}
     assert len(left["columns"]) == 1                                             # the key alone
+    # every bucket names its key columns for the key view, a side each as its rows have them
+    assert left["key_columns"] == [{"column": key, "differs": "", "title": f"**{key}** · key", "sides": ["a"]}]
+    assert d["key_columns"] == c.get(f"{base}/matched").json()["key_columns"] == [
+        {"column": key, "differs": "", "title": f"**{key}** · key", "sides": ["a", "b"]}]
     assert c.get(f"{base}/nowhere").status_code == 404
 
 

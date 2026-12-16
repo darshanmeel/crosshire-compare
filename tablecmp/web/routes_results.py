@@ -147,12 +147,13 @@ def bucket_body(run: dict, bucket: str, add: list[str], exact: bool = False) -> 
     one = {"left": ["a"], "right": ["b"]}.get(bucket)
     by = (res.diffs_by_column or {}) if bucket == "differ" else {}
     differs = lambda c: c if by.get(c) and c not in keys and c in cols else ""
-    out["columns"] = [{"column": col, "differs": differs(col),
-                       "title": f"**{col}**" + (" · key" if col in keys else
-                                                f" · :orange[only in {side_name[own[col]]}]" if col in own else
-                                                f" · :red[{by[col]:,} rows differ]" if differs(col) else ""),
-                       "sides": one or ([own[col].lower()] if col in own else ["a", "b"])}
-                      for col in _counted(keys, shown, others, add, exact)]
+    entry = lambda col: {"column": col, "differs": differs(col),
+                         "title": f"**{col}**" + (" · key" if col in keys else
+                                                  f" · :orange[only in {side_name[own[col]]}]" if col in own else
+                                                  f" · :red[{by[col]:,} rows differ]" if differs(col) else ""),
+                         "sides": one or ([own[col].lower()] if col in own else ["a", "b"])}
+    out["columns"] = [entry(col) for col in _counted(keys, shown, others, add, exact)]
+    out["key_columns"] = [entry(k) for k in keys]       # the key view: one key column at a time, on every bucket
     out["empty"] = "" if out["columns"] else "Tick a column to count its values on these rows."
     return out
 
@@ -306,6 +307,9 @@ def pairs_body(run: dict, column: str, limit: int) -> dict:
     systematic renames from values that are all different."""
     if column not in rs.run_columns(run):
         raise HTTPException(404, f"This run did not compare a column called {column}.")
+    cache = run.setdefault("_col_pairs", {})
+    if (column, limit) in cache:
+        return cache[(column, limit)]
     out: dict = {"column": column, "mismatches": 0, "distinct": 0, "pairs": []}
     if not cells_table(run):
         return out
@@ -316,6 +320,7 @@ def pairs_body(run: dict, column: str, limit: int) -> dict:
     if rows:
         out.update(mismatches=int(rows[0][3]), distinct=int(rows[0][4]),
                    pairs=[{"a": label(a), "b": label(b), "n": int(n)} for a, b, n, *_ in rows])
+    cache[(column, limit)] = out
     return out
 
 

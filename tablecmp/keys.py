@@ -918,7 +918,7 @@ def key_reasons(cols: list[str], d: dict[str, int], totals: dict[str, int], affi
                                  for n, nm in shares if n))
     if name_b is not None:
         if overlap:
-            bits.append(f"{overlap:.1f}% of {name_a}'s values found in {name_b}")
+            bits.append(f"{overlap:.2f}% of {name_a}'s values found in {name_b}")
         else:
             alone = {c: (single_ov or {}).get(c) for c in cols} if len(cols) > 1 else {}
             dead = [c for c, o in alone.items() if o == 0]

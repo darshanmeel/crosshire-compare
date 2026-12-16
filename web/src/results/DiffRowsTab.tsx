@@ -82,7 +82,7 @@ function NearMatch({ runId, onClose }: { runId: string; onClose: () => void }) {
                   <td className="m">{String(r[col("Column")])}</td>
                   <td className="num m neg-n">{num(Number(r[col("Mismatches")]))}</td>
                   <td className="num m">{num(Number(r[col("Avg edit distance")]))}</td>
-                  <td><Bar pct={sim} tone={sim >= 80 ? "warn" : "accent"} label={`${sim.toFixed(1)}%`} /></td>
+                  <td><Bar pct={sim} tone={sim >= 80 ? "warn" : "accent"} label={`${sim.toFixed(2)}%`} /></td>
                 </tr>
               );
             })}</tbody>
