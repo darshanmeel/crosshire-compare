@@ -21,7 +21,7 @@ def test_before_anything_is_loaded(c):
     assert s["gate"] == "load" and s["run"] is None and s["busy"] is False
     assert s["strip"] == {"cells": {"Files": "0 of 2 loaded", "Columns": "-", "Key": "-", "Compare": "-",
                                     "Result": "-"}, "tones": {"Files": "warn"}}
-    assert s["settings"] == {"display_rows": 1000, "auto_rerun": False, "out_fmt": "csv", "auto_profile": False}
+    assert s["settings"] == {"display_rows": 1000, "auto_rerun": False, "out_fmt": "csv", "auto_profile": False, "simple": False}
     r = c.post("/api/compare", headers=W)
     assert r.status_code == 409 and r.json()["detail"] == "Load A and B in the sidebar first."
     assert c.post("/api/auto", headers=W).status_code == 409
@@ -29,7 +29,7 @@ def test_before_anything_is_loaded(c):
 
 def test_the_settings_are_kept_and_checked(c):
     r = c.put("/api/compare/settings", json={"display_rows": 500, "auto_rerun": True, "out_fmt": "parquet"}, headers=W)
-    assert r.json() == {"display_rows": 500, "auto_rerun": True, "out_fmt": "parquet", "auto_profile": False}
+    assert r.json() == {"display_rows": 500, "auto_rerun": True, "out_fmt": "parquet", "auto_profile": False, "simple": False}
     assert state(c)["settings"]["display_rows"] == 500
     assert ws_of(c).data["settings"]["display_rows"] == 500          # beside phase 3's switches
     assert c.put("/api/compare/settings", json={"display_rows": 50}, headers=W).status_code == 422
@@ -39,7 +39,14 @@ def test_the_settings_are_kept_and_checked(c):
 def test_the_gates_before_a_run(c):
     load_pair(c)
     s = state(c)
-    assert s["gate"] == "pair" and s["strip"]["tones"]["Columns"] == "warn"
+    assert s["gate"] == "build"                                     # loaded, the table not built for them yet
+    r = c.post("/api/compare", headers=W)
+    assert r.status_code == 409 and r.json()["detail"] == runs.BUILDING
+    c.get("/api/setup")
+    assert state(c)["gate"] == ""                                   # the sample pairs by name
+    ws = ws_of(c)
+    ws.data["cmap"] = ws.data["cmap"].assign(**{"B column": ""})    # nothing paired
+    assert state(c)["gate"] == "pair" and state(c)["strip"]["tones"]["Columns"] == "warn"
     seed_table(c, [COLS[0], {**COLS[1], "compare": False}])
     s = state(c)
     assert s["gate"] == "tick" and s["strip"]["cells"]["Compare"] == "none"
@@ -72,6 +79,8 @@ def test_auto_works_it_out_and_compare_runs_on_it(c):
     assert log[kinds.index("Compare")]["label"].startswith("Compared in ")
     assert ws.data["cmap_rev"] >= 1 and ws.data["auto_notes"]               # put_table: a new version of the table
     folder, pair = Path(ws.data["result"]["folder"]), run["pair"]
+    assert not (folder / f"{pair}__report.html").exists()   # written on its first ask, not before the job is done
+    assert c.get(f"/api/results/{run['id']}/report").status_code == 200
     for suffix in ("summary.json", "summary.csv", "columns.csv", "cell_diffs.csv", "left_only.csv",
                    "right_only.csv", "report.html", "diff.html", "config.json"):
         assert (folder / f"{pair}__{suffix}").exists(), suffix
@@ -88,6 +97,7 @@ def test_a_change_makes_the_run_stale_and_compare_brings_it_up_to_date(c):
     auto_run(c)
     ws = ws_of(c)
     first = ws.data["result"]
+    con = first["con"]
     c.put("/api/compare/settings", json={"display_rows": 500, "out_fmt": "both"}, headers=W)
     assert state(c)["stale"] is False                                    # what is shown is not a setting
     ws.data.setdefault("settings", {})["tolerance"] = 0.5                # How values are read - phase 3's box
@@ -98,9 +108,9 @@ def test_a_change_makes_the_run_stale_and_compare_brings_it_up_to_date(c):
     assert e["state"] == "done" and e["label"].startswith("Compared in ")
     s = state(c)
     assert s["stale"] is False and s["run"]["id"] != first["run_id"]
-    assert not Path(first["folder"]).exists()
+    assert not Path(first["folder"]).exists() and first["con"] is None
     with pytest.raises(duckdb.Error):                                    # closed, not left to the GC
-        first["con"].execute("SELECT 1")
+        con.execute("SELECT 1")
 
 
 def test_a_bad_filter_refuses_the_run_in_a_sentence(c):
@@ -146,12 +156,13 @@ def test_a_failed_run_keeps_the_last_one_and_says_why(c, monkeypatch):
 def test_a_new_side_drops_the_run_and_closes_its_connection(c):
     auto_run(c)
     run = ws_of(c).data["result"]
+    con = run["con"]
     r = c.post("/api/sources/B/load", json={"how": "path", "path": str(EX / "payroll_employees.csv"),
                                             "name": "Right"}, headers=W)
     assert r.status_code == 200
     assert "result" not in ws_of(c).data and state(c)["run"] is None
     with pytest.raises(duckdb.Error):
-        run["con"].execute("SELECT 1")
+        con.execute("SELECT 1")
 
 
 def test_a_replaced_or_swept_run_is_said_not_crashed(c, tmp_path):
@@ -237,3 +248,16 @@ def test_auto_on_a_key_that_repeats_says_how_many_rows_repeat(c, tmp_path):
         assert r.status_code == 200, r.text
     a = _auto(c)["auto"]
     assert a["key"] and a["key_unique"] is False and a["duplicate_rows"] > 0
+
+
+def test_auto_lists_its_candidates_and_one_can_be_used(c):
+    load_pair(c)
+    e = wait(c, c.post("/api/auto", headers=W).json())
+    assert e["state"] == "done", e
+    a = state(c)["auto"]
+    assert a["key"] == ["emp_id"] and a["search_cut"] is False
+    first = a["candidates"][0]
+    assert first["columns"] == ["emp_id"] and first["unique_a"] and first["unique_b"] and first["duplicate_rows"] == 0
+    assert 1 <= len(a["candidates"]) <= 5
+    used = c.post("/api/setup/keys/use", json={"picks": [0]}, headers=W)          # Use on the Auto panel
+    assert used.status_code == 200 and used.json()["keys"] == ["emp_id"]

@@ -125,13 +125,15 @@ def test_one_run_replaces_the_last_and_leaves_its_files():
     first, said = cm.compare_once(A, B, "hr", "payroll", cfg, opts, sig, None, None, {"kind": "x"}, lines.append)
     assert said == [] and lines and first["signature"] == sig and first["config"] == {"kind": "x"}
     folder = Path(first["folder"])
-    for suffix in ("report.html", "config.json", "summary.json", "summary.csv", "columns.csv", "cell_diffs.csv"):
+    for suffix in ("config.json", "summary.json", "summary.csv", "columns.csv", "cell_diffs.csv"):
         assert (folder / f"hr_compare_payroll__{suffix}").exists(), suffix
-    assert first["_report_key"] == ("report", first["at"], 1000)
+    assert not (folder / "hr_compare_payroll__report.html").exists() and "_report" not in first   # on first ask
+    con = first["con"]
     second, _ = cm.compare_once(A, B, "hr", "payroll", cfg, opts, sig, first, None, None, lines.append)
     assert not folder.exists() and Path(second["folder"]).exists()
-    with pytest.raises(duckdb.Error):                    # the old run's connection is closed, not left to the GC
-        first["con"].execute("SELECT 1")
+    assert first["con"] is None                          # the old run's connection is closed, not left to the GC
+    with pytest.raises(duckdb.Error):
+        con.execute("SELECT 1")
     assert not (Path(second["folder"]) / "hr_compare_payroll__config.json").exists()   # no config this time
 
 
@@ -166,9 +168,8 @@ def test_outputs_say_what_failed_and_the_command_line_still_raises(tmp_path, mon
     def broken(*_a, **_k):
         raise ValueError("no report today")
     monkeypatch.setattr(cm, "build_report", broken)
-    said = cm.write_outputs(run, run["cfg"], A, B, "hr", "payroll")
-    assert said == [("warning", "The report could not be written to the run folder: no report today")]
-    assert (Path(run["folder"]) / "hr_compare_payroll__summary.json").exists()
+    said = cm.write_outputs(run, run["cfg"], A, B, "hr", "payroll")       # the page leaves the report to its first ask
+    assert said == [] and (Path(run["folder"]) / "hr_compare_payroll__summary.json").exists()
     with pytest.raises(ValueError):
         runconfig.write_outputs(run, run["cfg"], A, B, "hr", "payroll")
 
@@ -211,6 +212,6 @@ def test_a_run_that_raises_leaves_no_folder_and_any_error_in_the_outputs_is_a_wa
 
     def odd(*_a, **_k):
         raise TypeError("an odd one")
-    monkeypatch.setattr(cm, "build_report", odd)
+    monkeypatch.setattr(cm, "write_summary", odd)
     said = cm.write_outputs(run, run["cfg"], A, B, "hr", "payroll")
-    assert said == [("warning", "The report could not be written to the run folder: an odd one")]
+    assert said == [("warning", "The summary files could not be written to the run folder: an odd one")]

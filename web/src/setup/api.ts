@@ -18,12 +18,16 @@ export type Step = { op: string; params: Record<string, string> };
 export type Spec = {
   canon: string; kind: string; a_src: string; b_src: string; a_steps: Step[]; b_steps: Step[]; case: string; describe: string;
   a_said: string[]; b_said: string[];    // each step as the page says it: "left N characters (N=10)"
+  tolerance?: number | null; rel_tolerance?: number | null;   // a number pair's own; rel as a fraction; null follows the global one
 };
 export type Settings = {
   trim: boolean; empty_as_null: boolean; ignore_case: boolean; nulls_equal: boolean; tolerance: number; null_tokens: string;
   nokey_mode: "hash" | "position";
 };
+/** The setup kept from the files loaded before (item 1): same columns, or the pairs still there. */
+export type Carried = { from: { A: string; B: string }; same: boolean; added: string[]; gone: string[] };
 export type SetupReady = {
+  carried?: Carried | null;
   ready: true; names: [string, string]; rev: string;
   columns: { A: string[]; B: string[] }; types: string[]; cases: string[];
   rows: Row[]; pairs: number; chips: { text: string; cls: "" | "key" | "off" }[]; duplicates: string[];
@@ -37,6 +41,7 @@ export type SetupView = { ready: false; names: [string, string] } | SetupReady;
 export type StepsMeta = {
   steps: Record<string, string[]>; labels: Record<string, string>; numeric: string[];
   presets: Record<string, string>; types: string[];
+  groups: Record<string, string>;        // op -> its group in the step picker: Clean, Convert, …, Other
 };
 export type TryView = Frame & { error: string };
 export type CheckView = Frame & { said: string };
@@ -59,7 +64,7 @@ export type FreqView = { title: string; A: { top: Frame; bottom: Frame }; B: { t
 
 export const SETUP_KEY = ["setup"];
 /** What a change to the column table can make stale - refetched after every setup write. */
-export const DERIVED_KEYS = ["setup-keys", "setup-profile", "setup-freq", "setup-try", "setup-filters"];
+export const DERIVED_KEYS = ["setup-keys", "setup-profile", "setup-freq", "setup-try", "setup-filters", "setup-topvalues"];
 export const STALE_TABLE = "The column table changed since - it is shown again as it is now.";
 
 export { errorText } from "../api/client";

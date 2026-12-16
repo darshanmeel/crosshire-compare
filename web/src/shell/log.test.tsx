@@ -113,3 +113,10 @@ test("Close goes back to the results the Log was opened from", async () => {
   await userEvent.click(screen.getByRole("button", { name: "Close" }));
   expect(getView()).toMatchObject({ view: "results", tab: "rows" });
 });
+
+test("a stopped job carries a stopped pill", async () => {
+  vi.stubGlobal("fetch", server([], [E("5", "Compare", "HR against Payroll - stopped", ["Stopped after 3s - nothing from it was kept."], "stopped")]));
+  mount();
+  const list = await screen.findByRole("list", { name: "Log entries" });
+  expect(within(list).getByText("stopped")).toBeInTheDocument();
+});

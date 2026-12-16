@@ -3,7 +3,7 @@
 import { Fragment, type ReactNode } from "react";
 import type { RunView, Segment } from "../compare/types";
 import { setView, useView, type ResultsTab } from "../shell/view";
-import { OutcomeBar, Pill, Tabs } from "../ui/kit";
+import { num, OutcomeBar, Pill, Tabs } from "../ui/kit";
 import { useSummary } from "./useSummary";
 import { countsOf } from "./types";
 
@@ -55,14 +55,18 @@ export function ResultsHead({ run, stale }: { run: RunView; stale: boolean }) {
     <div className="results-head">
       <Verdict run={run} stale={stale} />
       {c && (
-        <OutcomeBar sub={`${(c.matched + c.onlyA + c.onlyB).toLocaleString("en-US")} ${what}`} segments={[
+        <OutcomeBar sub={`${num(run.mode === "key" && s?.distinct_keys != null ? s.distinct_keys : c.rowsA + c.rowsB)} ${what}`} segments={[
           { label: "Fully matched", n: c.full, cls: "c-full" }, { label: "Differ", n: c.diff, cls: "c-diff" },
-          { label: `Only in ${NA}`, n: c.onlyA, cls: "c-onlya" }, { label: `Only in ${NB}`, n: c.onlyB, cls: "c-onlyb" }]} />
+          { label: `Only in ${NA}`, n: c.onlyA, cls: "c-onlya" }, { label: `Only in ${NB}`, n: c.onlyB, cls: "c-onlyb" },
+          { label: "Duplicate key", n: c.dupA + c.dupB, cls: "c-dup" }]} />
       )}
       <Tabs<ResultsTab> label="Result views" value={tab} onChange={(t) => setView({ tab: t })} items={[
         { label: "Summary", value: "summary" },
+        { label: "Columns & values", value: "columns" },
+        ...(s?.buckets.length ? [{ label: "Profile by bucket", value: "buckets" as const }] : []),
         { label: "Differing rows", value: "rows", count: run.diff_rows },
         { label: "One-sided rows", value: "onesided", count: c ? c.onlyA + c.onlyB : undefined },
+        ...(c && c.dupA + c.dupB > 0 ? [{ label: "Duplicate keys", value: "dups" as const, count: c.dupA + c.dupB }] : []),
         ...(aside ? [{ label: "Rows set aside", value: "aside" as const, count: aside }] : []),
         { label: "Report", value: "report" },
         { label: "Downloads", value: "downloads" },

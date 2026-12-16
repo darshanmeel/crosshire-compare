@@ -8,7 +8,7 @@ from typing import Literal
 
 import duckdb
 import pandas as pd
-from fastapi import APIRouter, Depends, HTTPException
+from fastapi import APIRouter, Depends, HTTPException, Query
 from fastapi.responses import Response
 from pydantic import BaseModel, ConfigDict, Field
 
@@ -18,12 +18,12 @@ from ..columns import with_added, without_added
 from ..sources import add_derived, drop_derived
 from ..columns import apply_mapping_json, build_table, mapping_json, match_columns_by_data, pair_rows
 from ..compare import OPS
-from ..keys import key_uniqueness, suggest_keys
+from ..keys import KEY_SECONDS, KEY_SECONDS_MAX, KEY_SECONDS_MIN, key_uniqueness, search_seconds, suggest_keys
 from ..loading import BLANK_FILTER, FILTER_COLS
 from ..profile import profile_tables
 from ..sniff import possible_types as sniff_possible
 from ..values import (FORMAT_PRESETS, NUMERIC_PARAMS, PARAM_LABELS, STEPS, TYPES, conversion_report,
-                      function_catalog, plain_error, try_steps)
+                      function_catalog, plain_error, step_groups, top_values, try_steps)
 from . import jobs
 from . import setupws as sw
 from .workspace import Workspace, workspace
@@ -72,6 +72,35 @@ def edit_cell(body: CellIn, ws: Workspace = Depends(workspace)) -> dict:
         except (ValueError, IndexError) as exc:
             raise HTTPException(400, str(exc)) from exc
         sw.put_table(ws, new, drop=reshaped)
+    return sw.setup_view(ws)
+
+
+class ToleranceIn(BaseModel):
+    rev: str
+    canon: str = Field(..., max_length=512)
+    abs: float | None = Field(None, ge=0, le=1e9)
+    rel_pct: float | None = Field(None, ge=0, le=100)
+
+
+TOL_NUMBER_ONLY = "Tolerance applies to number pairs - set Read as to a number type first."
+
+
+@router.put("/tolerance")
+def set_tolerance(body: ToleranceIn, ws: Workspace = Depends(workspace)) -> dict:
+    """One number pair's own tolerance: absolute and relative (in %, kept as a fraction); null unsets
+    a part, so it follows the global tolerance (absolute) or none (relative)."""
+    sw.sides(ws)
+    with ws.lock:
+        sw.check_rev(ws, body.rev)
+        cmap = sw.table(ws).copy()
+        hit = (cmap["Common name"] == body.canon) & (cmap["A column"] != "") & (cmap["B column"] != "")
+        if not hit.any():
+            raise HTTPException(404, f"No pair is called {body.canon}.")
+        if (cmap.loc[hit, "Type"] != "number").any():
+            raise HTTPException(400, TOL_NUMBER_ONLY)
+        cmap.loc[hit, "Tolerance"] = "" if body.abs is None else repr(float(body.abs))
+        cmap.loc[hit, "Rel tolerance"] = "" if body.rel_pct is None else repr(body.rel_pct / 100)
+        sw.put_table(ws, cmap)
     return sw.setup_view(ws)
 
 
@@ -278,7 +307,8 @@ def possible_types(ws: Workspace = Depends(workspace)) -> dict:
 def steps_meta() -> dict:
     """What a step can be: each op's parameters and their labels, the date spellings, the Types."""
     return {"steps": {op: list(params) for op, (_, params) in STEPS.items()}, "labels": PARAM_LABELS,
-            "numeric": sorted(NUMERIC_PARAMS), "presets": FORMAT_PRESETS, "types": TYPES}
+            "numeric": sorted(NUMERIC_PARAMS), "presets": FORMAT_PRESETS, "types": TYPES,
+            "groups": step_groups()}
 
 
 @router.get("/functions")
@@ -329,6 +359,19 @@ def try_column(canon: str, which: Literal["A", "B"], ws: Workspace = Depends(wor
         said = plain_error(exc, [(side, which, sw.names(ws)["AB".index(which)])], [spec])
         return {**sw.frame(None), "error": said}
     return {**sw.frame(df), "error": ""}
+
+
+@router.get("/topvalues")
+def top_values_of(canon: str, n: int = Query(10, ge=5, le=25), ws: Workspace = Depends(workspace)) -> dict:
+    """One pair's most common values on each side, as compared, and whether the other side has them."""
+    A, B = sw.sides(ws)
+    spec = _spec(ws, canon)
+    try:
+        got = top_values(A, B, spec, sw.opts(ws), n, bool(sw.settings(ws)["ignore_case"]))
+    except duckdb.Error as exc:
+        NA, NB = sw.names(ws)
+        return {"error": plain_error(exc, [(A, "A", NA), (B, "B", NB)], [spec]), "n": n, "A": None, "B": None}
+    return {"error": "", "n": n, **got}
 
 
 @router.post("/check")
@@ -395,6 +438,10 @@ class PicksIn(BaseModel):
     picks: list[int]
 
 
+class LimitIn(BaseModel):
+    seconds: int
+
+
 def _said(pair: tuple[str, str]) -> dict:
     return {"tone": pair[0], "text": pair[1]}
 
@@ -417,7 +464,9 @@ def _keys_view(ws: Workspace, error: str = "") -> dict:
         "keys": s.keys, "mode": "key" if s.keys else mode, "nokey_mode": mode, "nokey_modes": kg.NOKEY_MODES,
         "tips": kg.KEY_TIPS, "nokey_tips": kg.NOKEY_TIPS,
         "suggestions": None if sugg is None else {
-            "said": _said(kg.suggestions_said(sugg[0], sugg[2])), **sw.frame(sugg[0]),
+            "said": ({"tone": "info", "text": f"Searching - {len(sugg[1]):,} candidates so far"}
+                     if ws.data.get("key_searching") else _said(kg.suggestions_said(sugg[0], sugg[2]))),
+            **sw.frame(sugg[0]),
             "combos": sugg[1], "labels": [" + ".join(c) for c in sugg[1]]},
         "report": None if not (s.keys and held and list(held[0]) == s.keys) else {
             "said": _said(kg.report_said(held[1], s.keys)), **sw.frame(held[1])},
@@ -455,17 +504,48 @@ def suggest(ws: Workspace = Depends(workspace)) -> dict:
         A, B = sw.sides(ws)                  # read now, under the lock: a load may have come first
         NA, NB = sw.names(ws)
         specs = su.setup_of(sw.table(ws)).specs
+        ws.data.pop("key_suggestions", None)
+        ws.data["key_searching"] = True      # GET /keys says how many so far while it runs
+
+        def keep(table, combos, note) -> None:
+            ws.data["key_suggestions"] = (table, combos, note)
         try:
             found = suggest_keys(A, B, specs, NA, NB, sw.opts(ws), progress=ctx.say,
-                                 profile=sw.current_profile(ws))
-        except (duckdb.Error, RuntimeError) as exc:
-            raise RuntimeError(f"Could not measure the columns: {exc}") from exc
+                                 profile=sw.current_profile(ws), seconds=search_seconds(sw.settings(ws)),
+                                 on_found=keep)
         except Exception as exc:
+            if getattr(ctx, "stop_requested", False):     # the candidates found so far stay listed
+                ctx.stop_line = "Stopped after {s}s - the candidates found so far are listed."
+                raise
+            if isinstance(exc, (duckdb.Error, RuntimeError)):
+                raise RuntimeError(f"Could not measure the columns: {exc}") from exc
             raise RuntimeError("Could not measure the columns - load the files again and press it again.") from exc
+        finally:
+            ws.data.pop("key_searching", None)
         ws.data["key_suggestions"] = found
         ctx.label = kg.best_label(found[1])
 
     return jobs.public(jobs.start(ws, "Key search", "Looking for keys…", work, page="Compare"))
+
+
+def _limit(ws: Workspace) -> dict:
+    return {"seconds": int(search_seconds(sw.settings(ws))), "default": KEY_SECONDS,
+            "min": KEY_SECONDS_MIN, "max": KEY_SECONDS_MAX}
+
+
+@router.get("/keys/limit")
+def get_limit(ws: Workspace = Depends(workspace)) -> dict:
+    """The key search's time limit - Suggest keys, Auto and both Profiles; no side needed."""
+    return _limit(ws)
+
+
+@router.put("/keys/limit")
+def put_limit(body: LimitIn, ws: Workspace = Depends(workspace)) -> dict:
+    # no ws.lock: a key search holds it for up to its limit, and it reads the limit as it starts
+    if not KEY_SECONDS_MIN <= body.seconds <= KEY_SECONDS_MAX:
+        raise HTTPException(400, f"The time limit is {KEY_SECONDS_MIN} to {KEY_SECONDS_MAX:,} seconds.")
+    ws.data["settings"] = {**(ws.data.get("settings") or {}), "key_seconds": body.seconds}
+    return _limit(ws)
 
 
 @router.delete("/keys/suggest")

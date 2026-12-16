@@ -1,7 +1,7 @@
 # tablecmp/web/routes_results.py
 """The results of the run on the page, one view at a time - Summary (with Profile by bucket),
 Columns & values, and the near-match analysis. Every read takes the workspace's lock: the run's
-DuckDB connection serves one thread at a time. The wording is results.py's."""
+DuckDB connection serves one thread at a time (runs.reading). The wording is results.py's."""
 from __future__ import annotations
 
 
@@ -36,8 +36,10 @@ def summary_body(run: dict) -> dict:
         if res.duplicate_keys_left or res.duplicate_keys_right:
             out["key_warning"] = {
                 "head": (f":orange[**Key not unique**] · **{' + '.join(keys)}** repeats on "
-                         f"**{res.duplicate_keys_left:,}** rows of {NA} and **{res.duplicate_keys_right:,}** of {NB}"),
-                "points": ["repeats were paired in file order, so a difference there may be two rows swapped",
+                         f"**{res.duplicate_keys_left:,}** row{'' if res.duplicate_keys_left == 1 else 's'} of {NA} "
+                         f"and **{res.duplicate_keys_right:,}** of {NB}"),
+                "points": [f"repeats were paired in file order; the {res.dup_left + res.dup_right:,} that found no partner "
+                           "are counted under Duplicate key rows, not Only in",
                            "add a column to the key - **Suggest keys** helps"]}
     elif mode == "hash":
         out["key_line"] = f"No key - rows were matched by hashing the {len(cols)} compared columns"
@@ -49,7 +51,10 @@ def summary_body(run: dict) -> dict:
          "value": res.matched_rows},
         {"label": f"Only in {NA}", "value": res.only_left}, {"label": f"Only in {NB}", "value": res.only_right},
         {"label": "Rows that differ", "value": res.diff_rows,
-         "help": "Matched rows where at least one compared column differs"}]
+         "help": "Matched rows where at least one compared column differs"},
+        {"label": f"Duplicate key rows {NA}", "value": res.dup_left},
+        {"label": f"Duplicate key rows {NB}", "value": res.dup_right}]
+    out["distinct_keys"] = res.distinct_keys if mode == "key" else None
     out["filter_note"] = (f"Filter applied - comparing **{res.rows_left:,}** of {res.rows_left_read:,} "
                           f"{NA} rows and **{res.rows_right:,}** of {res.rows_right_read:,} {NB} rows."
                           if res.filter_left or res.filter_right else "")
@@ -257,7 +262,9 @@ def columns_body(run: dict, limit: int, pick: list[str]) -> dict:
 
 @router.get("/{run_id}/summary")
 def summary(run_id: str, ws: Workspace = Depends(workspace)) -> dict:
-    with runs.reading(ws, run_id, "Summary") as run:
+    """Read from the run's result and cfg alone - no DuckDB, so no lock: it never waits on a view."""
+    run = runs.run_of(ws, run_id)
+    with runs.guard(run, "Summary"):
         return summary_body(run)
 
 
@@ -286,13 +293,11 @@ def columns(run_id: str, pick: list[str] = Query(default=[], alias="open"),
 @router.get("/{run_id}/near-match")
 def near(run_id: str, ws: Workspace = Depends(workspace)) -> dict:
     """How close the differing values are - asked for on its button, since it reads every cell."""
-    with ws.lock:
-        run = runs.run_of(ws, run_id)
+    with runs.reading(ws, run_id, "Columns & values") as run:
         path = run["files"].get(f"{run['pair']}__cell_diffs.csv")
         if not path:
             raise HTTPException(404, "This run has no cell differences to measure.")
-        with runs.guard(run, "Columns & values"):
-            return sw.frame(near_match(str(path)))
+        return sw.frame(near_match(str(path)))
 
 
 def pairs_body(run: dict, column: str, limit: int) -> dict:
@@ -314,12 +319,13 @@ def pairs_body(run: dict, column: str, limit: int) -> dict:
     return out
 
 
-def one_sided_body(run: dict, which: str, offset: int, limit: int) -> dict:
-    """A page of the rows only one side has, read from the run's left_only / right_only file, with
-    the side's own key column names and the columns that hold one value on every row (a pattern
-    the page may point out)."""
+def one_sided_body(run: dict, which: str, offset: int, limit: int, dups: bool = False) -> dict:
+    """A page of the rows only one side has, read from the run's left_only / right_only file - or
+    with `dups` its duplicate-key rows, from left_duplicates / right_duplicates - with the side's
+    own key column names and the columns that hold one value on every row (a pattern the page
+    may point out)."""
     tag = {"A": "left", "B": "right"}[which]
-    got = runs.one_sided_source(run, tag)
+    got = (rs.duplicates_source if dups else runs.one_sided_source)(run, tag)
     specs = {d["canon"]: d for d in run["cfg"]["specs"]}
     own = "a_src" if which == "A" else "b_src"
     out: dict = {"side": which, "file": "", "keys": [], "total": 0, "offset": offset,
@@ -370,6 +376,16 @@ def one_sided(run_id: str, which: str, offset: int = Query(0, ge=0), limit: int 
         raise HTTPException(404, "A side is A or B.")
     with runs.reading(ws, run_id, "One-sided rows") as run:
         return one_sided_body(run, which, offset, limit)
+
+
+@router.get("/{run_id}/duplicates/{which}")
+def duplicates(run_id: str, which: str, offset: int = Query(0, ge=0), limit: int = Query(50, ge=1, le=10_000),
+               ws: Workspace = Depends(workspace)) -> dict:
+    """The duplicate-key rows of A (or B) - a key repeating more often on that side - a page at a time."""
+    if which not in ("A", "B"):
+        raise HTTPException(404, "A side is A or B.")
+    with runs.reading(ws, run_id, "Duplicate keys") as run:
+        return one_sided_body(run, which, offset, limit, dups=True)
 
 
 # ---- value counts: how often each value occurs, on a side and a set of rows ----------------

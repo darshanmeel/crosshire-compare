@@ -96,3 +96,6 @@ details.pairup-more > summary:hover { color: var(--fs-accent); }
   .atcompare .filters-tbl.cards td.filters-x { position: absolute; top: 12px; right: 12px; }
   .atcompare .filters-tbl.cards .icon-btn { width: 36px; height: 36px; }
 }
+.key-limit { display: inline-flex; align-items: center; gap: 6px; }
+.key-limit .in { width: 72px; text-align: right; font-variant-numeric: tabular-nums; }
+.key-limit .err { color: var(--fs-neg); font-size: 12.5px; }

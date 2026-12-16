@@ -19,11 +19,12 @@ import { useSummary } from "./useSummary";
 const FIRST = 6, MORE = 500, CAP = 10_000;
 
 /** A page of one side's one-sided rows, from the top. */
-export function useOneSided(runId: string, side: "A" | "B", limit: number, enabled = true) {
+export function useOneSided(runId: string, side: "A" | "B", limit: number, enabled = true, dups = false) {
+  const what = dups ? "duplicates" : "one-sided";
   return useQuery({
     enabled, staleTime: Infinity, placeholderData: (prev) => prev,
-    queryKey: ["results", runId, "one-sided", side, limit],
-    queryFn: () => api.get<OneSided>(`/api/results/${runId}/one-sided/${side}?limit=${limit}`),
+    queryKey: ["results", runId, what, side, limit],
+    queryFn: () => api.get<OneSided>(`/api/results/${runId}/${what}/${side}?limit=${limit}`),
   });
 }
 
@@ -53,15 +54,17 @@ export function useOwnNames(run: RunView, side: "A" | "B") {
 /** "HR_compare_Payroll__left_only.csv" -> "left_only.csv": the two heads stay one line each. */
 const short = (file: string) => file.split("__").pop() || file;
 
-function SidePanel({ run, side }: { run: RunView; side: "A" | "B" }) {
+function SidePanel({ run, side, dups = false }: { run: RunView; side: "A" | "B"; dups?: boolean }) {
   const [want, setWant] = useState(FIRST);
-  const q = useOneSided(run.id, side, want);
+  const q = useOneSided(run.id, side, want, true, dups);
   const name = run.names[side === "A" ? 0 : 1];
   const d = q.data;
-  const id = `h-only${side.toLowerCase()}`;
-  const [picked, setPicked] = usePick<string[] | null>(`onesided_cols_${side}`, null);
+  const id = `h-${dups ? "dup" : "only"}${side.toLowerCase()}`;
+  const pick = dups ? "dups" : "onesided";
+  const [picked, setPicked] = usePick<string[] | null>(`${pick}_cols_${side}`, null);
   const label = useOwnNames(run, side);
-  const [view, setView] = usePick<RowsView>(`onesided_view_${side}`, "rows");
+  const [chosen, setView] = usePick<RowsView>(`onesided_view_${side}`, "rows");
+  const view: RowsView = dups ? "rows" : chosen;          // duplicate-key rows have no value counts of their own
   const [group, setGroup] = usePick<string | null>(`onesided_group_${side}`, null);
   const ab = side === "A" ? "a" : "b";
   const keys = new Set(d?.keys ?? []);
@@ -81,9 +84,9 @@ function SidePanel({ run, side }: { run: RunView; side: "A" | "B" }) {
   return (
     <section className={`panel only only-${side.toLowerCase()}`} aria-labelledby={id}>
       <div className="panel-head">
-        <h2 id={id}><span className={`sw ${side.toLowerCase()}`} aria-hidden="true" />Only in {name}</h2>
+        <h2 id={id}><span className={`sw ${side.toLowerCase()}`} aria-hidden="true" />{dups ? `Duplicate keys in ${name}` : `Only in ${name}`}</h2>
         {d && <span className="count">{num(d.total)}</span>}
-        {d && <span className="sub">{sideLine(run, side, d.keys.map(label))}</span>}
+        {d && !dups && <span className="sub">{sideLine(run, side, d.keys.map(label))}</span>}
         {d && d.total > 0 && (
           <div className="actions">
             {d.groups?.length > 0 && (
@@ -102,15 +105,16 @@ function SidePanel({ run, side }: { run: RunView; side: "A" | "B" }) {
       </div>
       {q.error && <div className="panel-body"><Failed error={q.error} /></div>}
       {!d && !q.error && <div className="panel-body"><Loading>Reading…</Loading></div>}
-      {d && d.total === 0 && <div className="panel-body"><p className="caption">Every {name} row has a partner on the other side.</p></div>}
+      {d && d.total === 0 && <div className="panel-body"><p className="caption">
+        {dups ? `No ${name} row repeats a key more often than the other side.` : `Every ${name} row has a partner on the other side.`}</p></div>}
       {d && d.total > 0 && view === "distinct" && (
         <DistinctTable key={gcol} runId={run.id} subset={side === "A" ? "only_a" : "only_b"} bar={bar} label={label(gcol)} names={run.names} />
       )}
       {d && d.total > 0 && view === "rows" && (
         <>
-          <GroupBar {...bar} />
+          {!dups && <GroupBar {...bar} />}
           <div className={want > FIRST ? "tblwrap tall" : "tblwrap"}>
-            <table className="tbl compact" aria-label={`Only in ${name}`}>
+            <table className="tbl compact" aria-label={dups ? `Duplicate keys in ${name}` : `Only in ${name}`}>
               <thead><tr>{now.map((c, k) => <th key={c} className={cls(k)} title={nc.has(c) ? "not compared - on this side only" : undefined}>{label(c)}</th>)}</tr></thead>
               <tbody>{d.rows.map((r, i) => (
                 <tr key={i}>{at.map((j, k) => {
@@ -178,6 +182,19 @@ export function OneSidedTab({ run }: { run: RunView }) {
           : <>Without a key, a row that has no identical (or same-position) row on the other side is one-sided. Pick a key under{" "}
               <LinkButton onClick={() => goToSection("rows")}>Rows</LinkButton> to see what changed in them instead.</>}
       </Callout>
+    </div>
+  );
+}
+
+/** Duplicate keys: rows whose key value is on the other side too but found no partner there. */
+export function DuplicatesTab({ run }: { run: RunView }) {
+  return (
+    <div className="onesided">
+      <p className="caption">Rows whose key value is on the other side too, but which found no partner: the key repeats more often on this side.</p>
+      <div className="two">
+        <SidePanel run={run} side="A" dups />
+        <SidePanel run={run} side="B" dups />
+      </div>
     </div>
   );
 }

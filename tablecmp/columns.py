@@ -25,8 +25,23 @@ from .values import (CASES, DATE_TYPES, NUMERIC_TYPES, TYPES, ColSpec, ReadOptio
 
 MAP_COLS = ["A column", "B column", "Common name", "Type", "Key", "Compare", "Case",
             "Matched by", "A detected", "A looks like", "B detected", "B looks like",
-            "A steps", "B steps"]
+            "A steps", "B steps", "Tolerance", "Rel tolerance"]   # tolerances as text, "" = unset
 SHOWN_COLS = MAP_COLS[:12]
+TOL_COLS = ("Tolerance", "Rel tolerance")
+
+
+def tol_of(value) -> float | None:
+    """A Tolerance cell as a number; blank or unreadable is unset."""
+    try:
+        v = str(value if value is not None else "").strip()
+        return float(v) if v and v.lower() != "nan" else None
+    except ValueError:
+        return None
+
+
+def _tol_text(value) -> str:
+    v = tol_of(value)
+    return "" if v is None else repr(v)
 
 
 def norm_key(name: str) -> str:
@@ -90,7 +105,7 @@ def _case(value) -> str:
 def _row(a: str, b: str, A: Side, B: Side, name: str = "", matched: str = "",
          key: bool = False, compare: bool | None = None, kind: str | None = None,
          case: str = "", a_steps: str = "[]", b_steps: str = "[]",
-         looks: dict | None = None) -> dict:
+         looks: dict | None = None, tol="", rel="") -> dict:
     ta = A.schema.get(a, "") if a else ""
     tb = B.schema.get(b, "") if b else ""
     paired = bool(a and b)
@@ -103,7 +118,8 @@ def _row(a: str, b: str, A: Side, B: Side, name: str = "", matched: str = "",
             "Matched by": matched if paired else "",
             "A detected": ta, "A looks like": _look(looks, "A", a),
             "B detected": tb, "B looks like": _look(looks, "B", b),
-            "A steps": a_steps, "B steps": b_steps}
+            "A steps": a_steps, "B steps": b_steps,
+            "Tolerance": _tol_text(tol) if paired else "", "Rel tolerance": _tol_text(rel) if paired else ""}
 
 
 def _unique_names(rows: list[dict]) -> None:
@@ -115,31 +131,56 @@ def _unique_names(rows: list[dict]) -> None:
         r["Common name"] = base if n == 1 else f"{base}_{n}"
 
 
-def build_table(A: Side, B: Side, looks: dict | None = None) -> pd.DataFrame:
-    """Every A column paired by name where possible, then every B column left over."""
+def _name_rows(a_cols: list[str], b_cols: list[str], A: Side, B: Side, looks: dict | None) -> list[dict]:
+    """These A columns paired by name with these B columns where possible, then the B ones left over."""
     b_by_norm: dict[str, str] = {}
-    for c in B.columns:
+    for c in b_cols:
         b_by_norm.setdefault(norm_key(c), c)
     used: set[str] = set()
     pairs: dict[str, tuple[str, str]] = {}
-    for a in A.columns:
+    for a in a_cols:
         b = b_by_norm.get(norm_key(a), "")
         if b in used:
             b = ""
         if b:
             used.add(b)
             pairs[a] = (b, "name")
-    spare_a = [a for a in A.columns if a not in pairs]
-    spare_b = [c for c in B.columns if c not in used]
+    spare_a = [a for a in a_cols if a not in pairs]
+    spare_b = [c for c in b_cols if c not in used]
     for a, (b, confident) in suggest_pairs(spare_a, spare_b).items():
         pairs[a] = (b, "similar name" if confident else "guess - check")
         used.add(b)
     rows = [_row(a, pairs[a][0], A, B, matched=pairs[a][1], looks=looks) if a in pairs
-            else _row(a, "", A, B, looks=looks) for a in A.columns]
-    rows += [_row("", b, A, B, looks=looks) for b in B.columns if b not in used]
+            else _row(a, "", A, B, looks=looks) for a in a_cols]
+    return rows + [_row("", b, A, B, looks=looks) for b in b_cols if b not in used]
+
+
+def build_table(A: Side, B: Side, looks: dict | None = None) -> pd.DataFrame:
+    """Every A column paired by name where possible, then every B column left over."""
+    rows = _name_rows(A.columns, B.columns, A, B, looks)
     _sort(rows, A, B)
     _unique_names(rows)
     return pd.DataFrame(rows, columns=MAP_COLS)
+
+
+def carry_table(old: pd.DataFrame, A: Side, B: Side, looks: dict | None = None) -> pd.DataFrame:
+    """The table of the files before, on files whose columns changed: every pair whose two columns
+    are both still there as it was (every cell but what was detected in the files), then the
+    columns no kept pair uses, paired by name among themselves as a fresh table would."""
+    kept = []
+    for r in old.to_dict("records"):
+        a, b = r["A column"], r["B column"]
+        if a and b and a in A.columns and b in B.columns:
+            kept.append({**r, "A detected": A.schema.get(a, ""), "A looks like": _look(looks, "A", a),
+                         "B detected": B.schema.get(b, ""), "B looks like": _look(looks, "B", b)})
+    used_a = {r["A column"] for r in kept}
+    used_b = {r["B column"] for r in kept}
+    rows = kept + _name_rows([a for a in A.columns if a not in used_a], [b for b in B.columns if b not in used_b],
+                             A, B, looks)
+    _unique_names(rows)                 # before sorting: a kept pair keeps its name, a new column gets the _2
+    _sort(rows, A, B)
+    out = pd.DataFrame(rows, columns=list(dict.fromkeys([*MAP_COLS, *old.columns])))
+    return out.fillna({c: "" for c in TOL_COLS})
 
 
 def _sort(rows: list[dict], A: Side, B: Side) -> None:
@@ -205,8 +246,11 @@ def normalise(edited: pd.DataFrame, prev: pd.DataFrame, A: Side, B: Side,
     "you", gets Compare ticked and its Type worked out again.
     """
     e = edited.copy()
+    for c in TOL_COLS:
+        if c not in e:
+            e[c] = ""
     for c in ("A column", "B column", "Common name", "Type", "Case", "Matched by",
-              "A steps", "B steps"):
+              "A steps", "B steps", *TOL_COLS):
         e[c] = e[c].where(e[c].notna(), "").astype(str).str.strip()
     for c in ("Key", "Compare"):
         e[c] = e[c].map(lambda v: bool(v) and not (isinstance(v, float) and pd.isna(v)))
@@ -230,7 +274,8 @@ def normalise(edited: pd.DataFrame, prev: pd.DataFrame, A: Side, B: Side,
         rows.append(_row(a, b, A, B, name=e.at[i, "Common name"], matched=matched,
                          key=e.at[i, "Key"], compare=e.at[i, "Compare"] or touched,
                          kind=kind, case=e.at[i, "Case"], a_steps=e.at[i, "A steps"] or "[]",
-                         b_steps=e.at[i, "B steps"] or "[]", looks=looks))
+                         b_steps=e.at[i, "B steps"] or "[]", looks=looks,
+                         tol=e.at[i, "Tolerance"], rel=e.at[i, "Rel tolerance"]))
     rows = _complete(rows, A, B, looks)
     _sort(rows, A, B)
     _unique_names(rows)
@@ -245,7 +290,8 @@ def specs_from(cmap: pd.DataFrame) -> list[ColSpec]:
     return [ColSpec(canon=str(r["Common name"]), a_src=str(r["A column"]),
                     b_src=str(r["B column"]), kind=str(r["Type"]),
                     a_steps=steps_from_json(r["A steps"]), b_steps=steps_from_json(r["B steps"]),
-                    case=_case(r["Case"]))
+                    case=_case(r["Case"]), tolerance=tol_of(r.get("Tolerance")),
+                    rel_tolerance=tol_of(r.get("Rel tolerance")))
             for _, r in cmap.iterrows() if r["A column"] and r["B column"]]
 
 
@@ -349,7 +395,8 @@ def mapping_json(cmap: pd.DataFrame) -> str:
     cols = [{"a": r["A column"], "b": r["B column"], "name": r["Common name"],
              "type": r["Type"], "key": bool(r["Key"]), "compare": bool(r["Compare"]),
              "case": _case(r["Case"]),
-             "a_steps": steps_from_json(r["A steps"]), "b_steps": steps_from_json(r["B steps"])}
+             "a_steps": steps_from_json(r["A steps"]), "b_steps": steps_from_json(r["B steps"]),
+             "tolerance": tol_of(r.get("Tolerance")), "rel_tolerance": tol_of(r.get("Rel tolerance"))}
             for _, r in cmap.iterrows() if r["A column"] and r["B column"]]
     return json.dumps({"columns": cols}, indent=2)
 
@@ -369,7 +416,8 @@ def apply_mapping_json(text: str, A: Side, B: Side, looks: dict | None = None) -
                              key=bool(r.get("key")), compare=r.get("compare", True),
                              kind=r.get("type") if r.get("type") in TYPES else None,
                              case=r.get("case", ""), a_steps=steps_json(r.get("a_steps") or []),
-                             b_steps=steps_json(r.get("b_steps") or []), looks=looks))
+                             b_steps=steps_json(r.get("b_steps") or []), looks=looks,
+                             tol=r.get("tolerance"), rel=r.get("rel_tolerance")))
     rows = _complete(rows, A, B, looks)
     _sort(rows, A, B)
     _unique_names(rows)

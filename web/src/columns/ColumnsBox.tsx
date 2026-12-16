@@ -16,6 +16,29 @@ import type { ColumnCalls } from "./useColumnCalls";
 import "./columns.css";
 
 /** The card: what the table amounts to. The server escaped every name in it (setup.card_rows). */
+const cut = (xs: string[]) => (xs.length > 12 ? `${xs.slice(0, 12).join(", ")} …` : xs.join(", "));
+let dismissed = "";                // the kept-setup note closed for this version of the table
+
+/** "Kept the setup from …": a reload with the same columns keeps the table; with other columns, the pairs still there. */
+function KeptNote({ s }: { s: SetupReady }) {
+  const [, redraw] = useState(0);
+  const k = s.carried;
+  if (!k || dismissed === s.rev) return null;
+  const from = [...new Set([k.from.A, k.from.B].filter(Boolean))].join(" and ");
+  return (
+    <div className="callout">
+      <Icon name="info" />
+      <div className="grow">
+        {k.same
+          ? <>Kept the setup from {from} - same columns, so the key, types, steps and filters carry over.</>
+          : <>Kept the setup from {from} for the columns both files still have.
+              {k.added.length > 0 && <> New: {cut(k.added)}.</>}{k.gone.length > 0 && <> Gone: {cut(k.gone)}.</>}</>}
+      </div>
+      <Button size="sm" variant="ghost" aria-label="Dismiss the kept setup note" onClick={() => { dismissed = s.rev; redraw((n) => n + 1); }}>Dismiss</Button>
+    </div>
+  );
+}
+
 export function SetupCard({ s }: { s: SetupReady }) {
   return (
     <dl className="cols-card" aria-label="Setup">
@@ -161,6 +184,7 @@ export function ColumnsBox({ s, c }: { s: SetupReady; c: ColumnCalls }) {
       <Toolbar s={s} c={c} p={p} autoChip={autoChip} adding={adding} setAdding={setAdding} />
       {adding && <AddColumn s={s} onClose={() => setAdding(false)} />}
       <AddedColumns s={s} />
+      <KeptNote s={s} />
       {!s.specs.length && (
         <Callout tone="warn" icon="swap">Nothing is paired yet - pick a counterpart for at least one column in the table.</Callout>
       )}

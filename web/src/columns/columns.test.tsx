@@ -6,8 +6,9 @@ import { VIRTUAL_FROM } from "./ColumnTable";
 import { plainStep } from "./pairing";
 import { getView } from "../shell/view";
 import { setColumnView } from "./tableView";
-import { IDLE, json, mount, row, setup, type Call } from "../setup/testkit";
+import { IDLE, json, mount, row, setup, stepsMeta, topValues, type Call } from "../setup/testkit";
 import type { SetupView } from "../setup/api";
+import { body as srcBody, view as srcView } from "../sources/testkit";
 
 /** Every fetch answered: GET /api/setup with `view`, writes by `answer`, the rest idle. */
 function stub(view: SetupView, answer: (url: string, init?: RequestInit) => unknown = () => view,
@@ -52,13 +53,12 @@ test("the board: one row per pair, then the one-sided columns muted with role Sk
   expect(screen.getByLabelText("PR column, row 3")).toHaveClass("sel", "none");
   expect(within(screen.getByLabelText("PR column, row 3")).getByRole("option", { name: "no partner" })).toBeInTheDocument();
   expect(screen.getByLabelText("Type, row 2")).toHaveValue("number");
-  const one = screen.getByText("only in HR").closest("tr")!;
+  const one = screen.getByLabelText("PR column, row 3").closest("tr")!;          // HR's column with no partner
   expect(one).toHaveClass("muted");
   expect(within(one).getByRole("button", { name: "Skip" })).toHaveAttribute("aria-pressed", "true");
   expect(within(one).getByRole("button", { name: "Key" })).toBeDisabled();
-  expect(screen.getByText("only in PR")).toHaveClass("neg");
   expect(within(screen.getByRole("group", { name: "Role, row 1" })).getByRole("button", { name: "Compare" })).toHaveAttribute("aria-pressed", "true");
-  expect(screen.getAllByText("name")).toHaveLength(2);
+  expect(screen.getByLabelText("HR column, row 4")).toHaveClass("sel", "none");    // PR's column with no partner
 });
 
 test("the foot sums it up, and Summary opens the setup card and the chips", async () => {
@@ -182,16 +182,31 @@ test("the row detail holds the common name, sent when the box is left, and what 
   await waitFor(() => expect(sent(calls, "/api/setup/cell")).toMatchObject({ row: 1, column: "Common name", value: "pay" }));
 });
 
-test("a pair's steps read in one line and open the values editor; none offers + Add", async () => {
+test("a pair's steps open under its row in the table, one at a time; Done and Esc close it and give the focus back", async () => {
   const s = setup();
   s.specs[1] = { ...s.specs[1], b_said: ["remove thousands separators"] };
-  stub(s);
+  stub(s, (url) => (url === "/api/setup/steps" ? stepsMeta() : url.startsWith("/api/setup/topvalues") ? topValues() : s));
   mount(<ColumnsSection />);
   await board();
+  const steps = screen.getByRole("button", { name: "Steps for salary: B · remove thousands separators" });
+  await userEvent.click(steps);
+  expect(getView().view).not.toBe("values");                         // inline, not the separate page
+  expect(steps).toHaveAttribute("aria-expanded", "true");
+  const panel = await screen.findByRole("region", { name: "Steps for salary and Salary" });
+  expect(panel.closest("tr")).toHaveClass("cols-tx");
+  expect(await within(panel).findByRole("table", { name: "Top values · HR" })).toBeInTheDocument();
+  await userEvent.click(within(panel).getByRole("button", { name: "Done - back to the table" }));
+  expect(screen.queryByRole("region", { name: "Steps for salary and Salary" })).toBeNull();
+  await waitFor(() => expect(steps).toHaveFocus());
+  const add = screen.getByRole("button", { name: "Add a step to emp_id" });
+  await userEvent.click(add);
+  expect(await screen.findByRole("region", { name: "Steps for emp_id and EmployeeId" })).toBeInTheDocument();
   await userEvent.click(screen.getByRole("button", { name: "Steps for salary: B · remove thousands separators" }));
-  expect(getView()).toMatchObject({ view: "values", pair: 1 });
-  await userEvent.click(screen.getByRole("button", { name: "Add a step to emp_id" }));
-  expect(getView()).toMatchObject({ view: "values", pair: 0 });
+  expect(await screen.findByRole("region", { name: "Steps for salary and Salary" })).toBeInTheDocument();
+  expect(screen.queryByRole("region", { name: "Steps for emp_id and EmployeeId" })).toBeNull();   // one open at a time
+  await userEvent.keyboard("{Escape}");
+  expect(screen.queryByRole("region", { name: "Steps for salary and Salary" })).toBeNull();
+  await waitFor(() => expect(screen.getByRole("button", { name: "Steps for salary: B · remove thousands separators" })).toHaveFocus());
 });
 
 test("the steps cell says them in plain words, with the engine's text in the tooltip", async () => {
@@ -205,14 +220,17 @@ test("the steps cell says them in plain words, with the engine's text in the too
   expect(cell).toHaveAttribute("title", "B · part N split by S (separator=' ', N=2)");
 });
 
-test("how each pair was made; a guess carries the needs-a-decision dot", async () => {
+test("how each pair was made sits under More, not in a column; a guess carries the needs-a-decision dot", async () => {
   stub(setup({ rows: [row("emp_id", "EmployeeId"), row("last_name", "FullName", { "Matched by": "data" }),
                       row("hire_date", "HireDate", { "Matched by": "similar name" }), row("x", "y", { "Matched by": "you" })] }));
   mount(<ColumnsSection />);
-  await board();
+  const t = await board();
+  expect(within(t).queryByRole("columnheader", { name: "Matched by" })).toBeNull();     // the table fits the right area at 1440
+  expect(screen.queryByText("guess · check")).toBeNull();
+  await userEvent.click(screen.getByRole("button", { name: /^More on row 2/ }));
   expect(screen.getByText("guess · check")).toHaveClass("warn");
+  await userEvent.click(screen.getByRole("button", { name: /^More on row 3/ }));
   expect(screen.getByText("similarity")).toBeInTheDocument();
-  expect(screen.getByText("you")).toBeInTheDocument();
   const dot = (n: number) => within(screen.getByRole("group", { name: `Role, row ${n}` }).closest("td")!).queryByText("needs a decision");
   expect(dot(2)?.parentElement).toHaveAttribute("title", "Matched by data - check the pair");
   expect(dot(3)?.parentElement).toHaveAttribute("title", "Matched by data - check the pair");    // similar name: check it too
@@ -445,4 +463,30 @@ test("the Auto panel can press a chip from outside", async () => {
   act(() => setColumnView({ filter: "auto", search: "" }));
   expect(screen.getByRole("button", { name: "Changed by Auto 1" })).toHaveAttribute("aria-pressed", "true");
   expect(screen.getByRole("heading", { level: 2, name: "Columns" })).toHaveAttribute("id", "cols-h");
+});
+
+test("a reload keeps the setup and says so; with other columns it lists what is new and gone; Dismiss hides it", async () => {
+  stub({ ...setup(), carried: { from: { A: "hr_employees.csv", B: "payroll_employees.csv" }, same: true, added: [], gone: [] } });
+  const { unmount } = mount(<ColumnsSection />);
+  expect(await screen.findByText(/Kept the setup from hr_employees\.csv and payroll_employees\.csv - same columns/)).toBeInTheDocument();
+  await userEvent.click(screen.getByRole("button", { name: "Dismiss the kept setup note" }));
+  expect(screen.queryByText(/Kept the setup/)).toBeNull();
+  unmount();
+  stub({ ...setup(), rev: "9", carried: { from: { A: "hr.csv", B: "pr.csv" }, same: false, added: ["A:Dept"], gone: ["A:hire_date"] } });
+  mount(<ColumnsSection />);
+  expect(await screen.findByText(/for the columns both files still have\. New: A:Dept\. Gone: A:hire_date\./)).toBeInTheDocument();
+});
+
+test("both sides loaded but the table not built yet: the head says pairing, not the welcome", async () => {
+  const calls: Call[] = [];
+  vi.stubGlobal("fetch", vi.fn(async (url: string, init?: RequestInit) => {
+    calls.push([url, init]);
+    if (url === "/api/sources") return json(srcBody({ sides: { A: srcView("A", { loaded: true }), B: srcView("B", { loaded: true }), P: srcView("P") } }));
+    if (url === "/api/setup") return json({ ready: false, names: ["HR", "PR"] });
+    return json(IDLE.compare);
+  }));
+  mount(<ColumnsSection />);
+  expect(await screen.findByText("Pairing the columns of both files…")).toBeInTheDocument();
+  expect(screen.getByText("pairing columns…")).toBeInTheDocument();
+  expect(screen.queryByText(/Every column from either file lands in one table/)).toBeNull();
 });

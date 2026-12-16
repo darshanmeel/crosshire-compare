@@ -19,19 +19,15 @@ COUNTS = dict(line.split("=") for line in _COUNTS_FILE.read_text().split() if "=
 LONG = 600_000          # ms: Auto with its profile on a slow machine
 
 
-STEP_LINK = re.compile(r"^(Add a step to|Steps for) ")
-
-
 def _open_how(page: Page) -> None:
-    """How values are read sits in the values editor, reached from a pair's Transform link in the
-    column table - from the results, Edit setup first. The view outlives the page switch, so the
-    editor may already be on screen."""
+    """How values are read is a fold in the setup's left column - from the results, Edit setup
+    first. The fold outlives the page switch, so it may already be open."""
     if page.get_by_label("Ignore case in values").is_visible():
         return
     edit = page.get_by_role("button", name="Edit setup")
     if edit.is_visible():
         edit.click()
-    page.get_by_role("button", name=STEP_LINK).first.click()
+    page.get_by_role("button", name="How values are read").click()
     expect(page.get_by_role("group", name="How values are read")).to_be_visible()
 
 

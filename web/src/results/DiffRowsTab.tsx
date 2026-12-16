@@ -12,6 +12,23 @@ import { usePick } from "./pickStore";
 import type { Side } from "./valuesApi";
 import "./detail.css";
 
+const sig3 = new Intl.NumberFormat(undefined, { maximumSignificantDigits: 3, signDisplay: "always" });
+const pct2 = new Intl.NumberFormat(undefined, { minimumFractionDigits: 2, maximumFractionDigits: 2, signDisplay: "always" });
+
+/** Δ under a differing number cell: B − A, then (B − A) / |A| as a percentage; "n/a" when A is 0 or either is not a number. */
+export function deltaText(a: unknown, b: unknown): string | null {
+  const x = Number(a), y = Number(b);
+  if (a == null || b == null || a === "" || b === "" || !Number.isFinite(x) || !Number.isFinite(y)) return null;
+  const d = y - x;
+  const p = x === 0 ? "n/a" : Math.abs((100 * d) / Math.abs(x)) < 0.01 && d !== 0 ? "< 0.01%" : `${pct2.format((100 * d) / Math.abs(x))}%`;
+  return `Δ ${sig3.format(d)} · ${p}`;
+}
+
+function Delta({ a, b }: { a: unknown; b: unknown }) {
+  const t = deltaText(a, b);
+  return t ? <span className="rd-delta">{t}</span> : null;
+}
+
 function Value({ v, raw }: { v: unknown; raw?: boolean }) {
   if (v == null) return <span className="rd-null">null</span>;
   if (v === "") return <span className="rd-null">empty</span>;
@@ -84,7 +101,8 @@ export function DiffRowsTab({ run }: { run: RunView }) {
   const [view, setView] = usePick<RowsView>("rd_view", "rows");
   const [groupCol, setGroupCol] = useState("");
   const [groupSide, setGroupSide] = useState<Side | null>(null);
-  const q = useDiffRows(run.id, column);
+  const [big, setBig] = useState(false);                              // Largest break first, on a number column's chip
+  const q = useDiffRows(run.id, column, big && !!column);
   const first: DiffRowsPage | undefined = q.data?.pages[0];
   const rows = useMemo(() => (q.data?.pages ?? []).flatMap(pivot), [q.data]);
   const [NA, NB] = run.names;
@@ -115,8 +133,10 @@ export function DiffRowsTab({ run }: { run: RunView }) {
               ...first.only_a.map((c) => ({ value: c, label: `${c} · only in ${NA}` })), ...first.only_b.map((c) => ({ value: c, label: `${c} · only in ${NB}` }))],
   };
   const distinct = run.mode === "key" && view === "distinct";
+  const numeric = new Set(first.numeric ?? []);
   const cell = (r: KeyRow, c: string) => r.diff.has(c)
-    ? <td key={c} className="m"><DiffCell a={<Value v={r.a[c]} />} b={<Value v={r.b[c]} />} /></td>
+    ? <td key={c} className="m"><DiffCell a={<Value v={r.a[c]} />} b={<Value v={r.b[c]} />} />
+        {numeric.has(c) && <Delta a={r.a[c]} b={r.b[c]} />}</td>
     : <td key={c} className="m dim"><Value v={r.a[c]} /></td>;
 
   return (
@@ -128,7 +148,7 @@ export function DiffRowsTab({ run }: { run: RunView }) {
           </button>
           {first.by_column.map((c) => (
             <button key={c.column} type="button" className="fchip" aria-pressed={column === c.column}
-                    onClick={() => setColumn(column === c.column ? "" : c.column)}>
+                    onClick={() => { setColumn(column === c.column ? "" : c.column); setBig(false); }}>
               {c.column}{" "}<span className="n">{num(c.n)}</span>
             </button>
           ))}
@@ -138,6 +158,9 @@ export function DiffRowsTab({ run }: { run: RunView }) {
             <Icon name="search" />
             <input type="search" aria-label="Find a key or value" placeholder="Find a key or value" value={find} onChange={(e) => setFind(e.target.value)} />
           </label>
+        )}
+        {!distinct && column && numeric.has(column) && (
+          <button type="button" className="fchip" aria-pressed={big} onClick={() => setBig(!big)}>Largest break first</button>
         )}
         <span className="grow" />
         {!distinct && offered.length > 1 && <ColumnsMenu all={offered} hidden={hidden} setHidden={setHidden} />}

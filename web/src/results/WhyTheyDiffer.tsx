@@ -75,7 +75,7 @@ export function WhyTheyDiffer({ run, s }: { run: RunView; s: Summary }) {
             </div>
           );
         })}
-        {differing.length > MAX_COLUMNS && <p className="caption">{differing.length - MAX_COLUMNS} more differing columns - see Columns &amp; values below.</p>}
+        {differing.length > MAX_COLUMNS && <p className="caption">{differing.length - MAX_COLUMNS} more differing columns - see the Columns table below and the Columns &amp; values tab.</p>}
         {(c.onlyA > 0 || c.onlyB > 0) && (
           <div className="why-col">
             <div className="why-head"><span className="m">one-sided rows</span><span className="m dim">{num(c.onlyA)} · {num(c.onlyB)}</span></div>

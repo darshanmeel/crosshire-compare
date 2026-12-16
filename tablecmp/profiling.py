@@ -35,7 +35,8 @@ def profile_key(P: Side, opts: ReadOptions) -> str:
 
 def make_profile(P: Side, NP: str, opts: ReadOptions, say: Callable[[str], None],
                  key_cols: int = KEY_COLS, top_keys: int = TOP_KEYS,
-                 key_sample: int = KEY_SAMPLE_ROWS, shortlist: int = SHORTLIST) -> dict:
+                 key_sample: int = KEY_SAMPLE_ROWS, shortlist: int = SHORTLIST,
+                 seconds: float | None = None) -> dict:
     """The profile: what the values look like decides the types (there is no column
     table here to take a suggestion in), then the statistics, frequencies, keys and what
     stands out - the looks go along, so the notes can say what was read as what."""
@@ -43,7 +44,7 @@ def make_profile(P: Side, NP: str, opts: ReadOptions, say: Callable[[str], None]
     looks = looks_like(P, P.columns, opts=opts)
     return profile_single(P, single_specs(P, looks), opts, say, name=NP, looks=looks,
                           key_cols=key_cols, top_keys=top_keys,
-                          key_sample=key_sample, shortlist=shortlist)
+                          key_sample=key_sample, shortlist=shortlist, seconds=seconds)
 
 
 def best_key(prof: dict) -> list[str] | None:

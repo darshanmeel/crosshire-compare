@@ -1,6 +1,7 @@
 // web/src/profiling/KeySearch.tsx - how far the key search goes: combinations up to N columns, the
 // best few found on a random sample checked on every row, and the best M candidates listed. Kept in
 // this browser and sent with the next Profile.
+import { KeyLimitField } from "../keys/KeyLimitField";
 import { useKeySearch } from "./actions";
 import type { KeySearch as Search } from "./types";
 
@@ -32,6 +33,7 @@ export function KeySearch({ done }: { done?: Search }) {
           {LISTED.map((n) => <option key={n} value={n}>{n}</option>)}
         </select>
       </label>
+      <KeyLimitField />
       <span className="caption key-search-how">
         Every level up to {s.key_cols} is counted on a random sample until {s.shortlist} combinations are unique there; those
         {" "}{s.shortlist} are then counted on every row, and one that repeats there is said so.

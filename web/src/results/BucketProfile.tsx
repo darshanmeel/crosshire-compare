@@ -2,57 +2,73 @@ import { useEffect, useState } from "react";
 import { useQuery } from "@tanstack/react-query";
 import { api } from "../api/client";
 import type { RunView } from "../compare/types";
-import { Expander } from "../ui/Expander";
 import { Icon } from "../ui/icons";
-import { ErrorNote, InfoTip, Loading, num, Seg, Tabs } from "../ui/kit";
+import { Bar, ErrorNote, InfoTip, LinkButton, Loading, MenuButton, num, Seg, Tabs } from "../ui/kit";
 import { ColumnPick, notCompared } from "./ColumnPick";
 import { marks } from "../ui/marks";
 import { Pager } from "./DistinctValues";
 import { Failed } from "./Failed";
 import { usePick } from "./pickStore";
+import { useSummary } from "./useSummary";
 import { ValueDetail } from "./TopValues";
 import { useKeyValues } from "./valuesApi";
 import { Findings, type Finding } from "../profiling/column/Findings";
 import "./values.css";
-import { qs, type BucketBody, type BucketFacts, type Frame, type SideFacts } from "./types";
+import { ledgerRows, qs, type BucketBody, type BucketFacts, type Frame, type SideFacts } from "./types";
 
-/** Profile by bucket, open under the Summary: the ticked columns' values on one bucket of rows (keys
- * matched, matched and same, matched but different, only in A, only in B), a tab a column - the top
- * ten as bars and every value as a paged table, counted when its tab opens. The bucket is held
- * by its id across runs (its label carries this run's counts). */
-export function BucketProfile({ run, buckets, first, sidedTip }:
-  { run: RunView; buckets: { id: string; label: string }[]; first: string; sidedTip: string }) {
+/** The Profile by bucket tab: the Summary's buckets, and the column that differs most (else the key) to start on. */
+export function BucketTab({ run }: { run: RunView }) {
+  const q = useSummary(run.id);
+  if (q.error) return <Failed error={q.error} />;
+  const s = q.data;
+  if (!s) return <Loading>Reading…</Loading>;
+  const top = ledgerRows(s.ledger).filter((r) => r.Role === "compared" && typeof r.Mismatched === "number" && r.Mismatched > 0)
+    .sort((a, b) => (b.Mismatched as number) - (a.Mismatched as number))[0]?.Column ?? s.keys[0];
+  return <BucketProfile run={run} buckets={s.buckets} first={s.default_bucket} sidedTip={s.sided_tip} top={top} />;
+}
+
+/** Profile by bucket: the picked columns' values on one bucket of rows (keys matched, matched and
+ * same, matched but different, only in A, only in B), a tab a column - the top ten as bars and
+ * every value as a paged table, counted when its tab opens. One column to begin with (`top`, else
+ * the plan's first); more are added from the Columns menu. The bucket is held by its id across
+ * runs (its label carries this run's counts). */
+export function BucketProfile({ run, buckets, first, sidedTip, top }:
+  { run: RunView; buckets: { id: string; label: string }[]; first: string; sidedTip: string; top?: string }) {
   const [held, setHeld] = usePick<string>("bucket_id", "");
   const bucket = buckets.some((b) => b.id === held) ? held : first;
-  // null: the plan's own columns (the three that differ most, or the key); a list: exactly those, in the order ticked.
+  // null: the one column to start on; a list: exactly those, in the order picked
   const [picked, setPicked] = usePick<string[] | null>(`bucket_pick_${bucket}`, null);
   // Simple: the top values, as it always was; Extended adds each column's facts as pills
   const [depth, setDepth] = usePick<"simple" | "extended">("bucket_depth", "simple");
-  const [open, setOpen] = usePick("fold_bucket", true);      // an open fold under the Summary, kept as left
   const [tab, setTab] = usePick<string>(`bucket_tab_${bucket}`, "");
-  const ask = picked ? `${qs("add", picked)}${picked.length ? "&" : "?"}exact=true` : "";
+  const asked = picked ?? (top ? [top] : null);
+  const ask = asked ? `${qs("add", asked)}${asked.length ? "&" : "?"}exact=true` : "";
   const q = useQuery({
-    // the last body stays while columns are ticked, never under another bucket
+    // the last body stays while columns are picked, never under another bucket
     enabled: !!bucket, staleTime: Infinity, placeholderData: (prev) => (prev?.bucket === bucket ? prev : undefined),
-    queryKey: ["results", run.id, "bucket", bucket, picked],
+    queryKey: ["results", run.id, "bucket", bucket, asked],
     queryFn: () => api.get<BucketBody>(`/api/results/${run.id}/buckets/${bucket}${ask}`),
   });
   const f = useQuery({
     enabled: !!bucket && depth === "extended", staleTime: Infinity,
-    queryKey: ["results", run.id, "bucket-facts", bucket, picked],
+    queryKey: ["results", run.id, "bucket-facts", bucket, asked],
     queryFn: () => api.get<BucketFacts>(`/api/results/${run.id}/buckets/${bucket}/facts${ask}`),
   });
   const facts = depth === "extended" ? new Map((f.data?.columns ?? []).map((c) => [c.column, c.sides])) : null;
   if (!buckets.length) return null;
   const d = q.data;
-  const now = picked ?? d?.shown ?? [];
+  const now = asked ?? d?.shown.slice(0, 1) ?? [];
   const nc = notCompared(d?.groups);
   const where = (buckets.find((b) => b.id === bucket)?.label ?? bucket).replace(/ \([\d,]+\)$/, "");   // its name, without the count
-  const counted = d ? inOrder(d.columns, now) : [];
-  const p = counted.find((c) => c.column === tab) ?? counted[0];     // the tab left, or the first when it was unticked
+  const counted = d ? inOrder(d.columns.filter((c) => now.includes(c.column)), now) : [];
+  const p = counted.find((c) => c.column === tab) ?? counted[0];     // the tab left, or the first when it was removed
+  const total = d ? d.groups.reduce((n, g) => n + g.items.length, 0) : 0;
   return (
-    <section className="panel fold buckets" aria-label="Profile by bucket">
-      <Expander open={open} onToggle={setOpen} title={<>Profile by bucket <span className="sub">the top values of a set of rows</span></>}>
+    <section className="panel buckets" aria-label="Profile by bucket">
+      <div className="panel-head">
+        <h2>Profile by bucket</h2>
+        <span className="sub">the top values of a set of rows</span>
+      </div>
       <div className="panel-body">
         <div className="bucket-bar">
           <Seg label="Bucket" value={bucket} onChange={setHeld} options={buckets.map((b) => ({ label: b.label, value: b.id }))} />
@@ -60,7 +76,7 @@ export function BucketProfile({ run, buckets, first, sidedTip }:
             <Seg label="Column profile" mini value={depth} onChange={setDepth}
               options={[{ label: "Simple", value: "simple", title: "The top values of each column" },
                         { label: "Extended", value: "extended", title: "Nulls, distinct, top value, range, shapes, first and last characters and spellings - a side each" }]} />
-            <InfoTip label="About Profile by bucket" text="A tab for each ticked column. Where keys matched, the three columns that differ most, each counted on the rows where it differs; on the other buckets the key, or any three columns with no key. Tick more below. Not compared columns show in orange. Paired rows count both sides, one-sided rows their own side." />
+            <InfoTip label="About Profile by bucket" text="One column to start with: the one that differs most, or the key. Add more from the Columns menu, a tab each. On Matched but different, a column that differs is counted on the rows where it differs. Not compared columns show in orange. Paired rows count both sides, one-sided rows their own side." />
           </div>
         </div>
         {sidedTip && <p className="caption">{marks(sidedTip)}</p>}
@@ -71,17 +87,30 @@ export function BucketProfile({ run, buckets, first, sidedTip }:
             {d.by_key && (
               <>
                 <p className="bucket-line">{marks(d.by_key.title)}</p>
-                <div className="bucket-keys">{d.by_key.tables.map((t) => (
-                  <div key={t.column}><p className="caption">{marks(t.title)}</p><KeyBars frame={t.table} /><KeyTable runId={run.id} column={t.column} /></div>
-                ))}</div>
+                <OneKey tables={d.by_key.tables} runId={run.id} />
                 <p className="bucket-line">{marks(d.by_key.after)}</p>
               </>
             )}
-            {d.groups.length > 0 && <ColumnPick label="Columns to count" groups={d.groups} shown={d.shown} now={now} set={setPicked} />}
-            {d.empty
-              ? <p className="caption">{d.empty}</p>
+            {d.groups.length > 0 && (
+              <div className="bucket-cols">
+                <MenuButton label={<>Columns · {num(now.length)} of {num(total)}</>} wide>
+                  <ColumnPick label="Columns to count" groups={d.groups} shown={top ? [top] : d.shown.slice(0, 1)} now={now} set={setPicked} />
+                </MenuButton>
+                <ul className="chips" aria-label="Columns counted">
+                  {now.map((c) => (
+                    <li key={c} className={nc.has(c) ? "chip warn" : "chip"}>{c}
+                      <button type="button" className="chip-x" aria-label={`Remove ${c}`} onClick={() => setPicked(now.filter((x) => x !== c))}>
+                        <Icon name="x" size="sm" />
+                      </button>
+                    </li>
+                  ))}
+                </ul>
+              </div>
+            )}
+            {!p
+              ? <p className="caption">{d.empty || "Pick a column to count its values on these rows."}</p>
               : <>
-                  <Tabs label="Column" value={p.column} onChange={setTab} items={counted.map((c) => ({ label: c.column, value: c.column }))} />
+                  {counted.length > 1 && <Tabs label="Column" value={p.column} onChange={setTab} items={counted.map((c) => ({ label: c.column, value: c.column }))} />}
                   <div className="bucket-grids">
                     <div key={`${d.subset}:${p.sides.join("")}:${p.column}`} className={nc.has(p.column) ? "nc" : undefined}>
                       {facts && <ColumnFacts sides={facts.get(p.column)} loading={f.isFetching} failed={!!f.error} />}
@@ -92,7 +121,6 @@ export function BucketProfile({ run, buckets, first, sidedTip }:
           </>
         )}
       </div>
-      </Expander>
     </section>
   );
 }
@@ -103,9 +131,52 @@ export const countMax = (n: number) => {
   for (let p = 1; ; p *= 10) for (const s of STEPS) if (s * p >= n) return s * p;
 };
 
+/** By key value: every key column's top five values at a glance, as Why they differ shows its pairs,
+ *  then one key column in full - its bars and every value - picked with its card's Show button. */
+function OneKey({ tables, runId }: { tables: { column: string; title: string; table: Frame }[]; runId: string }) {
+  const [held, setHeld] = usePick<string>("bucket_key", "");
+  const t = tables.find((x) => x.column === held) ?? tables[0];
+  if (!t) return null;
+  return (
+    <div className="bucket-keys one">
+      {tables.length > 1 && (
+        <div className="key-glance">
+          {tables.map((x) => <KeyTop key={x.column} frame={x.table} on={x.column === t.column} open={() => setHeld(x.column)} />)}
+        </div>
+      )}
+      <div><p className="caption">{marks(t.title)}</p><KeyBars frame={t.table} /><KeyTable runId={runId} column={t.column} /></div>
+    </div>
+  );
+}
+
+/** One key column's five values with the most differing rows: value, a bar, rows that differ and their %. */
+function KeyTop({ frame, on, open }: { frame: Frame; on: boolean; open: () => void }) {
+  const col = frame.columns[0];
+  const iD = frame.columns.indexOf("Rows that differ"), iP = frame.columns.indexOf("% of those rows");
+  const rows = [...frame.rows].sort((a, b) => Number(b[iD] ?? 0) - Number(a[iD] ?? 0)).slice(0, 5);
+  const top = Math.max(1, Number(rows[0]?.[iD] ?? 0));
+  return (
+    <div className={on ? "why-col on" : "why-col"}>
+      <div className="why-head">
+        <span className="m">{col}</span>
+        <LinkButton aria-pressed={on} onClick={open}>{on ? "Shown below" : `Show ${col}`}</LinkButton>
+      </div>
+      <ul className="kv" aria-label={`Top values of ${col} by rows that differ`}>
+        {rows.map((r, k) => (
+          <li key={k}>
+            <span className="m" title={String(r[0] ?? "")}>{String(r[0] ?? "")}</span>
+            <Bar pct={(100 * Number(r[iD] ?? 0)) / top} tone="warn" />
+            <span className="v">{num(Number(r[iD] ?? 0))} · {Number(r[iP] ?? 0).toFixed(2)}%</span>
+          </li>
+        ))}
+      </ul>
+    </div>
+  );
+}
+
 /** One key column's values the differing rows sit under, in the engine's order: a bar each for
  *  the matched rows and the rows that differ on one count axis, the numbers beside them. */
-function KeyBars({ frame }: { frame: Frame }) {
+export function KeyBars({ frame }: { frame: Frame }) {
   const at = (c: string) => frame.columns.indexOf(c);
   const [iM, iD, iP, iC, iL] = ["Matched rows", "Rows that differ", "% of those rows", "Cells that differ", "Columns that differ"].map(at);
   const n = (r: unknown[], i: number) => (i < 0 ? 0 : Number(r[i] ?? 0));
@@ -148,7 +219,7 @@ const PAGE = 25;
 
 /** Every value of one key column the differing rows sit under, a page at a time and searchable -
  *  the whole list under the top values the bars draw. */
-function KeyTable({ runId, column }: { runId: string; column: string }) {
+export function KeyTable({ runId, column }: { runId: string; column: string }) {
   const [find, setFind] = useState("");
   const [search, setSearch] = useState("");
   const [page, setPage] = useState(1);

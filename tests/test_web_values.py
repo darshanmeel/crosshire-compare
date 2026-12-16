@@ -122,3 +122,54 @@ def test_rows_a_config_put_in_are_taken_for_the_table(c):
     ws.data["filter_rows"] = pd.DataFrame([{"Apply to": "Both", "Column": "emp_id", "Operator": "=",
                                             "Value": "E10001", "Type": "auto"}])
     assert c.get("/api/setup/filters").json()["rows"][0]["Value"] == "E10001"
+
+
+def top(c, canon, **params):
+    return c.get("/api/setup/topvalues", params={"canon": canon, **params})
+
+
+def test_top_values_say_which_values_the_other_side_has(c):
+    t = top(c, "emp_id").json()
+    assert t["error"] == "" and t["n"] == 10
+    assert t["A"]["rows"] == 3000 and t["B"]["rows"] == 2985 and t["A"]["distinct"] == 3000
+    assert t["A"]["found"] == t["B"]["found"] == 2960               # the ids on both sides (tests/COUNTS.md)
+    assert len(t["A"]["top"]) == 10 and set(t["A"]["top"][0]) == {"value", "count", "share", "matched", "other"}
+    assert all(r["count"] == 1 and r["share"] == round(100 / 3000, 2) for r in t["A"]["top"])
+    assert all(r["matched"] == (r["other"] == 1) for r in t["A"]["top"])
+
+
+def test_a_step_changes_what_is_found(c):
+    before = top(c, "last_name", n=5).json()
+    assert before["A"]["found"] == 0 and not any(r["matched"] for r in before["A"]["top"])
+    assert len(before["B"]["top"]) == 5
+    steps(c, "last_name", "B", "add", {"op": "part N split by S", "params": {"s": " ", "n": "2"}})
+    after = top(c, "last_name", n=5).json()
+    assert after["A"]["found"] == after["A"]["distinct"] > 0
+    assert all(r["matched"] and r["other"] > 0 for r in after["A"]["top"] + after["B"]["top"])
+
+
+def test_a_bad_step_comes_back_as_a_sentence_and_n_stays_in_bounds(c):
+    c.get("/api/setup")
+    ws = ws_of(c)
+    ws.data["cmap"].loc[ws.data["cmap"]["Common name"] == "last_name", "A steps"] = \
+        '[{"op": "custom expression", "params": {"expr": "x +* 1"}}]'
+    t = top(c, "last_name")
+    assert t.status_code == 200 and t.json()["error"].startswith("DuckDB says:") and t.json()["A"] is None
+    assert top(c, "salary", n=4).status_code == 422 and top(c, "salary", n=26).status_code == 422
+    assert len(top(c, "salary", n=25).json()["A"]["top"]) == 25
+    assert top(c, "department").status_code == 404
+
+
+def test_the_steps_come_with_their_group(c):
+    groups = c.get("/api/setup/steps").json()["groups"]
+    assert groups["trim"] == "Clean" and groups["to date"] == "Convert" and groups["custom expression"] == "Custom"
+    assert set(groups) == set(c.get("/api/setup/steps").json()["steps"])
+
+
+def test_top_values_match_ignoring_case_when_the_switch_says_so(c):
+    steps(c, "last_name", "B", "add", {"op": "part N split by S", "params": {"s": " ", "n": "2"}})
+    steps(c, "last_name", "A", "add", {"op": "upper", "params": {}})
+    assert top(c, "last_name").json()["A"]["found"] == 0                 # HR in capitals, PR as written
+    assert c.put("/api/setup/settings", json={"ignore_case": True}, headers=W).json()["ignore_case"]
+    t = top(c, "last_name").json()
+    assert t["A"]["found"] == t["A"]["distinct"] > 0 and all(r["matched"] for r in t["A"]["top"])

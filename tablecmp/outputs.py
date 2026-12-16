@@ -9,8 +9,11 @@ side names - the Name box, else a database side's connection, else Left / Right.
 from __future__ import annotations
 
 import csv
+import html
 import json
+import math
 import os
+import re
 import shutil
 import time
 from dataclasses import asdict, dataclass
@@ -21,17 +24,19 @@ import duckdb
 import pandas as pd
 
 from .sources import Side, out_dir, set_aside_view, slug, work_dir
-from .sql import lit, scratch
+from .sql import ident, lit, scratch
 
-SCHEMA_VERSION = 1
+SCHEMA_VERSION = 2       # 2: only_left / only_right hold no duplicate-key rows; those are counted apart
 SUMMARY_COLUMNS = ["schema_version", "run_id", "started_at", "pair", "left", "right", "mode", "keys",
                    "rows_left_read", "rows_right_read", "rows_left", "rows_right", "matched_rows",
                    "only_left", "only_right", "diff_rows", "cell_diffs", "duplicate_keys_left",
-                   "duplicate_keys_right", "status", "tone", "seconds", "error"]
+                   "duplicate_keys_right", "status", "tone", "seconds", "error",
+                   "duplicate_rows_left", "duplicate_rows_right", "distinct_keys"]
 SETTINGS_KEYS = ["mode", "keys", "compare_columns", "only_a", "only_b", "trim", "empty_as_null",
                  "ignore_case", "nulls_equal", "tolerance", "column_rules", "filters", "left_filters", "right_filters",
                  "null_tokens", "specs", "table_formats"]
-TABLES = ["cell_diffs", "left_only", "right_only", "paired", "columns", "profile"]
+TABLES = ["cell_diffs", "left_only", "right_only", "left_duplicates", "right_duplicates", "paired", "columns",
+          "profile"]
 COLUMNS_HEADER = ["column", "name_a", "name_b", "role", "read_as", "matched_by", "matched", "mismatched",
                   "match_pct", "values_only_a", "values_only_b"]
 PROFILE_HEADER = ["column", "side", "rows", "nulls", "null_pct", "distinct", "distinct_pct", "distinct_pct_rows",
@@ -39,6 +44,8 @@ PROFILE_HEADER = ["column", "side", "rows", "nulls", "null_pct", "distinct", "di
 # what the sweep may remove from the work folder: run folders and zips (<pair>__<run_id>),
 # uploads and snapshots (cmp_*), database fetches (fetch_*), key-search scratch files (ucc_*)
 SWEEP_PREFIXES = ("cmp_", "fetch_", "ucc_")
+XLSX_ROWS = 50_000          # data rows per sheet of the workbook - Excel is not a database; the CSVs hold every row
+_SHEET_BAD = re.compile(r"[\[\]:*?/\\]")
 
 
 @dataclass
@@ -53,7 +60,7 @@ class Verdict:
 def verdict_of(res, mode: str = "key") -> Verdict:
     if getattr(res, "error", ""):
         return Verdict("error", "bad", "Error")
-    orphans = res.only_left + res.only_right
+    orphans = res.only_left + res.only_right + res.dup_left + res.dup_right
     if not res.diff_rows and not orphans:
         return Verdict("identical", "ok", "Identical")
     pct = res.diff_rows / res.matched_rows * 100 if res.matched_rows else 100.0
@@ -178,6 +185,8 @@ def summary_payload(run: dict, A: Side, B: Side, name_a: str, name_b: str,
                         "B": {**_source_block(B, res.rows_right_read), "name": name_b}},
             "settings": {k: cfg.get(k) for k in SETTINGS_KEYS if k in cfg},
             "result": asdict(res), "verdict": asdict(verdict), "notes": list(notes or []),
+            "duplicate_rows_left": res.dup_left, "duplicate_rows_right": res.dup_right,
+            "distinct_keys": res.distinct_keys,
             "files": files_listing(run)}
 
 
@@ -200,7 +209,9 @@ def write_summary(run: dict, A: Side, B: Side, name_a: str, name_b: str, notes=N
            **{k: getattr(res, k) for k in ("rows_left_read", "rows_right_read", "rows_left", "rows_right",
                                           "matched_rows", "only_left", "only_right", "diff_rows", "cell_diffs",
                                           "duplicate_keys_left", "duplicate_keys_right")},
-           "status": v.status, "tone": v.tone, "seconds": round(run["seconds"], 3), "error": res.error}
+           "status": v.status, "tone": v.tone, "seconds": round(run["seconds"], 3), "error": res.error,
+           "duplicate_rows_left": res.dup_left, "duplicate_rows_right": res.dup_right,
+           "distinct_keys": res.distinct_keys}
     with open(folder / f"{pair}__summary.csv", "w", newline="", encoding="utf-8") as fh:
         w = csv.DictWriter(fh, fieldnames=SUMMARY_COLUMNS, lineterminator="\n")
         w.writeheader()
@@ -317,3 +328,124 @@ def sweep_work_dir(keep_hours: float | None = None) -> int:
         except OSError:
             pass
     return n
+
+
+# ---- the Excel workbook ------------------------------------------------------------------
+def _sheet_name(text: str) -> str:
+    return _SHEET_BAD.sub("", text)[:31].strip()
+
+
+def _cell(ws, v, number: bool):
+    """A value as Excel gets it: a number on a number column, text everywhere else - and text that
+    starts like a formula stays text."""
+    from openpyxl.cell import WriteOnlyCell
+    from openpyxl.cell.cell import ILLEGAL_CHARACTERS_RE
+    if v is None:
+        return None
+    if number:
+        try:
+            f = float(v)
+            if math.isfinite(f):
+                return f
+        except ValueError:
+            pass
+    c = WriteOnlyCell(ws, ILLEGAL_CHARACTERS_RE.sub("", str(v)))
+    c.data_type = "s"
+    return c
+
+
+def _rows_sheet(wb, con, title: str, sql: str, file: str, numeric: set[str], cap: int) -> None:
+    """One data sheet: row 1 says how many rows it holds, row 2 the header (frozen), then the rows."""
+    ws = wb.create_sheet(title)
+    n = con.execute(f"SELECT count(*) FROM ({sql})").fetchone()[0]
+    ws.freeze_panes = "A3"
+    ws.append([f"All {n:,} rows." if n <= cap else f"First {cap:,} of {n:,} rows - every row is in {file}."])
+    cur = con.execute(f"SELECT * FROM ({sql}) LIMIT {int(cap)}")
+    cols = [d[0] for d in cur.description]
+    ws.append([_cell(ws, c, False) for c in cols])
+    num = [c in numeric for c in cols]
+    while batch := cur.fetchmany(5_000):
+        for r in batch:
+            ws.append([_cell(ws, v, k) for v, k in zip(r, num)])
+
+
+def write_xlsx(run: dict, name_a: str, name_b: str, path: Path, cap: int = XLSX_ROWS) -> Path:
+    """<pair>__results.xlsx: Summary, Differing rows, Only in A, Only in B and Duplicate keys, at most
+    `cap` data rows a sheet, read from the run's files through DuckDB - never the whole set in memory."""
+    from openpyxl import Workbook
+
+    from .report import _values_row
+    res, cfg, mode = run["result"], run["cfg"], run["mode"]
+    files = {p.name: Path(p) for p in run["files"].values()}
+    pair = run["pair"]
+    number = {d["canon"] for d in cfg.get("specs") or [] if d.get("kind") == "number"}
+    only_a = _sheet_name(f"Only in {name_a}") or "Only in Left"
+    only_b = _sheet_name(f"Only in {name_b}") or "Only in Right"
+    if only_a == only_b or {only_a, only_b} & {"Summary", "Differing rows", "Duplicate keys"}:
+        only_a, only_b = "Only in Left", "Only in Right"
+
+    def read(name: str) -> str | None:
+        p = files.get(name)
+        return (f"SELECT * FROM read_csv({lit(str(p))}, all_varchar=true, header=true, quote='\"', escape='\"')"
+                if p is not None and p.exists() else None)
+
+    wb = Workbook(write_only=True)
+    ws = wb.create_sheet("Summary")
+    rules = html.unescape(re.sub(r"<[^>]+>", "", _values_row(cfg)))
+    for k, v in [("Run", run["run_id"]), ("Started at", run["started_at"]), ("Left", name_a), ("Right", name_b),
+                 ("Paired by", {"key": "key", "hash": "hashing", "position": "position"}.get(mode, mode)),
+                 ("Key", " + ".join(res.keys) if mode == "key" else ""),
+                 ("Columns compared", ", ".join(res.columns_compared)), ("Values", rules),
+                 (f"Rows {name_a}", res.rows_left_read), (f"Rows {name_b}", res.rows_right_read),
+                 (f"Rows compared {name_a}", res.rows_left), (f"Rows compared {name_b}", res.rows_right),
+                 ("Matched rows", res.matched_rows), ("Rows that differ", res.diff_rows),
+                 ("Cells that differ", res.cell_diffs), (f"Only in {name_a}", res.only_left),
+                 (f"Only in {name_b}", res.only_right), (f"Duplicate key rows {name_a}", res.dup_left),
+                 (f"Duplicate key rows {name_b}", res.dup_right), ("Distinct keys", res.distinct_keys)]:
+        ws.append([_cell(ws, k, False), v if isinstance(v, int) else _cell(ws, v, False)])
+
+    con = scratch(ordered=True)
+    try:
+        cd = read(f"{pair}__cell_diffs.csv")
+        if mode == "hash":
+            ws = wb.create_sheet("Differing rows")
+            ws.append([f"Hashing pairs identical rows only - see Only in {name_a} / {name_b}."])
+        else:
+            if cd:
+                con.execute(f"CREATE TABLE cd AS SELECT row_number() OVER () AS __i, * FROM ({cd})")
+                ids = [r[0] for r in con.execute("DESCRIBE cd").fetchall()
+                       if r[0] not in ("__i", "column_name", "left_value", "right_value")]
+                bad = sorted(res.diffs_by_column, key=lambda c: (-res.diffs_by_column[c], c))
+                picks = []
+                for c in bad:
+                    w = f"column_name = {lit(c)}"
+                    picks += [f"max(left_value) FILTER (WHERE {w}) AS {ident(f'{c} · {name_a}')}",
+                              f"max(right_value) FILTER (WHERE {w}) AS {ident(f'{c} · {name_b}')}"]
+                    if c in number:
+                        picks.append(f"max(try_cast(right_value AS DOUBLE) - try_cast(left_value AS DOUBLE)) "
+                                     f"FILTER (WHERE {w}) AS {ident(f'{c} · Δ')}")
+                part = ", ".join(ident(i) for i in ids)
+                sql = (f"SELECT {', '.join([part] + picks)} FROM cd GROUP BY {part} ORDER BY min(__i)")
+                numeric = number | {f"{c} · {x}" for c in bad if c in number for x in (name_a, name_b, "Δ")}
+                _rows_sheet(wb, con, "Differing rows", sql, f"{pair}__cell_diffs.csv", numeric, cap)
+            else:
+                ws = wb.create_sheet("Differing rows")
+                ws.append(["All 0 rows."])
+        for title, tag in ((only_a, "left"), (only_b, "right")):
+            sql = read(f"{pair}__{tag}_only.csv")
+            if sql:
+                _rows_sheet(wb, con, title, sql, f"{pair}__{tag}_only.csv", number, cap)
+            else:
+                wb.create_sheet(title).append(["All 0 rows."])
+        dl, dr = read(f"{pair}__left_duplicates.csv"), read(f"{pair}__right_duplicates.csv")
+        if dl and dr:
+            sql = (f"SELECT {lit(name_a)} AS Side, * FROM ({dl}) UNION ALL BY NAME "
+                   f"SELECT {lit(name_b)} AS Side, * FROM ({dr})")
+            _rows_sheet(wb, con, "Duplicate keys", sql, f"{pair}__left_duplicates.csv / {pair}__right_duplicates.csv",
+                        number, cap)
+        else:
+            wb.create_sheet("Duplicate keys").append(["All 0 rows."])
+    finally:
+        con.close()
+    wb.save(path)
+    return path

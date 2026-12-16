@@ -55,9 +55,9 @@ def setup_of(cmap: pd.DataFrame) -> Setup:
 
 # ---- the column table -----------------------------------------------------------------
 def seed_key(A: Side, B: Side) -> tuple:
-    """What a column table was built for: both files' names and columns. A new one of either
-    starts the table afresh."""
-    return (A.label, tuple(A.columns), B.label, tuple(B.columns))
+    """What a column table was built for: both files' columns, by name only - a renamed file with
+    the same layout is the same setup (its table is kept); other columns carry what still fits."""
+    return (tuple(A.columns), tuple(B.columns))
 
 
 def sniff_sides(A: Side, B: Side, opts: ReadOptions) -> tuple[dict, list[str]]:

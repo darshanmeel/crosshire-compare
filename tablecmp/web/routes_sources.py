@@ -477,13 +477,15 @@ def drop_fetch(tag: str, ws: Workspace = Depends(workspace)) -> dict:
 class ConfigIn(BaseModel):
     text: str | None = None           # the file's text - the page reads an uploaded config itself
     path: str = ""
+    left: str = Field("", max_length=4096)       # other files for the config's sides - a rerun on the next pair
+    right: str = Field("", max_length=4096)
 
 
 @router.post("/config")
 def run_config(body: ConfigIn, ws: Workspace = Depends(workspace)) -> dict:
     """A saved config: both sides opened (a database side fetched), the column table, the Rows
     filters and the switches kept - as a job, since a fetch may take minutes. Then it compares, as a job of its own."""
-    from ..runconfig import ConfigError, read_config
+    from ..runconfig import ConfigError, read_config, side_path, with_file
     text = body.text
     if text is None:
         where = body.path.strip().strip('"')
@@ -499,6 +501,13 @@ def run_config(body: ConfigIn, ws: Workspace = Depends(workspace)) -> dict:
         conf = read_config(text)
     except ConfigError as exc:
         raise HTTPException(400, f"Not loaded: {exc}") from exc
+    for tag, other in (("A", body.left), ("B", body.right)):
+        other = other.strip().strip('"')
+        if other:                         # the config's name stays, so its filters still name the side
+            block = with_file(conf["sides"][tag], other, conf["sides"][tag].get("name") or None)
+            if not path_allowed(side_path(block)):
+                raise HTTPException(400, "Not under an allowed folder (COMPARE_DATA_DIR).")
+            conf["sides"][tag] = block
     try:
         boxes = loading.config_boxes(conf, loading.folder_names())
     except (ValueError, TypeError, AttributeError) as exc:     # "limit": "ten" and the like
@@ -521,11 +530,12 @@ def run_config(body: ConfigIn, ws: Workspace = Depends(workspace)) -> dict:
         else:
             cmap, rows, said = loading.config_columns(conf, A, B)
             if cmap is not None:
-                ws.data.update(cmap=cmap, cmap_seed=(A.label, tuple(A.columns), B.label, tuple(B.columns)),
+                ws.data.update(cmap=cmap, cmap_seed=su.seed_key(A, B),
                                filter_rows=rows, names={"A": boxes["A"]["name"], "B": boxes["B"]["name"]})
                 ws.data["cmap_rev"] = ws.data.get("cmap_rev", 0) + 1           # a new table is a new version
                 ws.data["filters_rev"] = ws.data.get("filters_rev", 0) + 1
-                for k in ("auto_notes", "auto_summary", "key_formats", "data_match", "filter_for", "looks_like", "looks_said"):
+                for k in ("auto_notes", "auto_summary", "key_formats", "data_match", "filter_for", "looks_like", "looks_said",
+                          "carry_from", "carried"):
                     ws.data.pop(k, None)                  # load_config pops these too; the old pair's sample goes
                 looks, looks_said = su.sniff_sides(A, B, sw.opts(ws))     # sampled now, so the setup page need not wait for the Compare
                 ws.data.update(looks_like=looks, looks_said=looks_said)

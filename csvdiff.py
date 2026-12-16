@@ -700,12 +700,17 @@ class CsvDiff:
                 f"SELECT *, {diff_expr} AS __diff_cols__\n"
                 f"FROM __joined j\n"
                 f"WHERE j.__in_l__ AND j.__in_r__ AND ({any_diff})")
+            # unnest only the columns __diff_cols__ already names, instead of a struct of every
+            # compared column per row; the value types come from the same unified struct
+            vtype = self.con.execute(
+                f"SELECT typeof(struct_extract(([\n    {structs}\n])[1], 'left_value')) FROM __diff_rows j LIMIT 1").fetchone()
+            vtype = vtype[0] if vtype else "VARCHAR"
+            pick = lambda pre: "CASE t.c " + " ".join(
+                f"WHEN {lit(col)} THEN j.{ident(pre + col)}::{vtype}" for col in compare_cols) + " END"
             self._sql(
                 f"CREATE OR REPLACE TEMP TABLE __cells AS\n"
-                f"SELECT {keysel}, u.\"column\" AS column_name, u.left_value, u.right_value\n"
-                f"FROM __diff_rows j,\n"
-                f"     UNNEST([\n    {structs}\n]) AS t(u)\n"
-                f"WHERE u.differs")
+                f"SELECT {keysel}, t.c AS column_name, {pick('l__')} AS left_value, {pick('r__')} AS right_value\n"
+                f"FROM __diff_rows j, UNNEST(j.__diff_cols__) AS t(c)")
             res.diff_rows = self.con.execute(
                 "SELECT count(*) FROM __diff_rows").fetchone()[0]
             res.cell_diffs = self._dump("__cells", base / f"{spec.name}__cell_diffs.csv", o, res)
@@ -751,11 +756,14 @@ class CsvDiff:
                                 for k in join_cols)
             on_r = " AND ".join(f"j.{ident(k)} IS NOT DISTINCT FROM r.{ident(k)}"
                                 for k in join_cols)
+            # the first `cap` rows of the source are picked before the wide join, not after
+            order = f"ORDER BY coalesce(j.{ident(LRN)}, j.{ident(RRN)})"
+            first = (f"(SELECT * FROM {source} j " + (f"WHERE {where} " if where else "")
+                     + f"{order} LIMIT {cap})")
             cols, rows = self._fetch(
-                f"SELECT {', '.join(sel)} FROM {source} j "
+                f"SELECT {', '.join(sel)} FROM {first} j "
                 f"JOIN {ident(lsrc)} l ON {on_l} JOIN {ident(rsrc)} r ON {on_r} "
-                + (f"WHERE {where} " if where else "")
-                + f"ORDER BY coalesce(j.{ident(LRN)}, j.{ident(RRN)}) LIMIT {cap}")
+                + f"{order} LIMIT {cap}")
             idx = {c: i for i, c in enumerate(cols)}
             out = []
             for row in rows:

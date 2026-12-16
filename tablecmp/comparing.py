@@ -6,6 +6,7 @@ phase 3's (setup.py, keying.py)."""
 from __future__ import annotations
 
 import time
+from contextlib import nullcontext
 from dataclasses import asdict, dataclass, field
 from pathlib import Path
 from typing import Callable
@@ -26,7 +27,7 @@ from .values import ColSpec, ReadOptions, plain_error
 Said = list[tuple[str, str]]          # (tone, sentence) - tone is error | warning | info | success
 
 # the Compare section's own switches and Auto's tick, beside phase 3's (setup.SETTINGS_DEFAULT)
-PAGE_DEFAULTS = {"display_rows": 1000, "auto_rerun": False, "out_fmt": "", "auto_profile": False}
+PAGE_DEFAULTS = {"display_rows": 1000, "auto_rerun": False, "out_fmt": "", "auto_profile": False, "simple": False}
 NOTHING_PAIRED = "Nothing is paired yet - pick a counterpart for at least one column in the table."
 TICK_COMPARE = "Tick **Compare** on at least one column in the table."
 STILL_SHOWN = " - the previous result is still shown below."
@@ -72,9 +73,10 @@ def filters_of(rows: pd.DataFrame | None, NA: str, NB: str,
 
 
 def pending_cfg(setup: Setup, NA: str, NB: str, mode: str, values: dict, filters: tuple[dict, dict, dict],
-                notes: list[str] | None, out_fmt: str | None, display_rows: int) -> dict:
+                notes: list[str] | None, out_fmt: str | None, display_rows: int, simple: bool = False) -> dict:
     """What the engine is told - every setting the run takes, display-only ones included
-    (compare.DISPLAY_KEYS keeps those out of the signature)."""
+    (compare.DISPLAY_KEYS keeps those out of the signature). `simple`: Simple compare - the same
+    counts and files, without the engine's diff.html, the report or the profile."""
     both_f, left_f, right_f = filters
     return {"name": pair_name(NA, NB), "notes": list(notes or []),
             "table_formats": sorted(table_formats(out_fmt)),
@@ -84,7 +86,7 @@ def pending_cfg(setup: Setup, NA: str, NB: str, mode: str, values: dict, filters
             "compare_columns": setup.compare, "only_a": list(setup.only_a), "only_b": list(setup.only_b),
             **values, "column_rules": column_rules(setup.specs, setup.compare),
             "filters": both_f, "left_filters": left_f, "right_filters": right_f,
-            "display_rows": int(display_rows)}
+            "display_rows": int(display_rows), "simple": bool(simple)}
 
 
 # ---- the status strip ----------------------------------------------------------------
@@ -115,7 +117,9 @@ def strip_cells(A: Side, B: Side, NA: str, NB: str, setup: Setup | None = None, 
         return _strip(files, cols, key, compare, "press Compare", {"Result": "warn", "Key": key_tone})
     res = run["result"]
     tone = (run.get("verdict") or verdict_of(res, run["mode"])).tone
-    result = "identical" if tone == "ok" else f"{res.diff_rows:,} differ · {res.only_left + res.only_right:,} one-sided"
+    dup = res.dup_left + res.dup_right
+    result = "identical" if tone == "ok" else (f"{res.diff_rows:,} differ · {res.only_left + res.only_right:,} one-sided"
+                                              + (f" · {dup:,} duplicate-key" if dup else ""))
     return _strip(files, cols, key, compare, result + (" · stale" if stale else ""),
                   {"Result": "warn" if stale else tone, "Key": key_tone})
 
@@ -125,35 +129,42 @@ class CompareFailed(Exception):
     """The run did not take the shown one's place - the message says why, in a sentence."""
 
 
+def run_lock(run: dict):
+    """What a thread holds while it uses the run's DuckDB connection - one at a time on it."""
+    return run.get("lock") or nullcontext()
+
+
 def close_run(run: dict | None) -> None:
-    """A run's DuckDB connection, closed - once nothing will read the run again."""
-    con = (run or {}).get("con")
-    if con is not None:
-        try:
-            con.close()
-        except duckdb.Error:
-            pass
+    """A run's DuckDB connection, closed - once nothing will read the run again. Waits for a read
+    that has the run; one that comes after finds no connection (con None)."""
+    if not run:
+        return
+    with run_lock(run):
+        con, run["con"] = run.get("con"), None
+        if con is not None:
+            try:
+                con.close()
+            except duckdb.Error:
+                pass
 
 
 def write_outputs(run: dict, cfg: dict, A: Side, B: Side, NA: str, NB: str, profile: dict | None = None,
                   strict: bool = False) -> Said:
-    """The report, the config, the summary sheets and the Parquet copies land in the run folder
-    right away, so Save everything and the zip always hold the full set. The paired rows are the
-    exception - they are written when they are asked for. On the page a failure is a warning
-    (`strict` False); the command line raises."""
+    """The config, the summary sheets and the Parquet copies land in the run folder right away. On
+    the page the report and the paired rows are written when they are asked for (the report by
+    results.ensure_report: the Report tab, its download, Downloads, the zip, Save), so a run is done
+    without the report's queries; a failure here is a warning. The command line (`strict`) writes
+    the report too and raises."""
     said: Said = []
     folder, pair = Path(run["folder"]), run["pair"]
-    limit = int(cfg["display_rows"])
-    try:
-        html = build_report(run, A, B, NA, NB, limit=min(limit, 2000), notes=cfg.get("notes") or [],
-                            profile=profile)
-        run["_report"] = html
+    if cfg.get("simple"):                    # Simple compare: no profile.csv either
+        profile = None
+    if strict:
+        limit = int(cfg["display_rows"])
+        run["_report"] = build_report(run, A, B, NA, NB, limit=min(limit, 2000), notes=cfg.get("notes") or [],
+                                      profile=profile)
         run["_report_key"] = ("report", run["at"], limit)
-        (folder / f"{pair}__report.html").write_text(html, encoding="utf-8", newline="\n")
-    except Exception as exc:                 # whatever it is, the run is made - the page says what is missing
-        if strict:
-            raise
-        said.append(("warning", f"The report could not be written to the run folder: {exc}"))
+        (folder / f"{pair}__report.html").write_text(run["_report"], encoding="utf-8", newline="\n")
     if run.get("config"):                    # rerun it from the command line, or load it on the page
         from .runconfig import config_json
         try:
@@ -191,8 +202,9 @@ def compare_once(A: Side, B: Side, NA: str, NB: str, cfg: dict, opts: ReadOption
         discard_run(new)
         close_run(new)
         raise CompareFailed(f"The engine reported: {new['result'].error}{still}")
-    discard_run(old)                         # only now is it safe to drop the old files
-    close_run(old)
+    with run_lock(old or {}):                # a read of the old run finishes first
+        discard_run(old)                     # only now is it safe to drop the old files
+        close_run(old)
     new["config"] = config
     return new, write_outputs(new, cfg, A, B, NA, NB, profile=profile)
 
@@ -209,6 +221,9 @@ class AutoDone:
     key: dict | None = None                 # the chosen key's figures from the key search, None with no key
     types_changed: list[dict] = field(default_factory=list)    # {column, from, to}: paired rows Auto retyped
     steps_added: int = 0                    # paired columns with a step on either side
+    suggestions: tuple | None = None        # the key search's (table, combos, note), for Use on the page
+    candidates: list[dict] = field(default_factory=list)    # its best five, for the Auto panel
+    search_cut: bool = False                # the time limit ended the key search
 
     @property
     def label(self) -> str:
@@ -229,18 +244,46 @@ def auto_stopped(exc: Exception) -> str:
 
 
 def run_auto(A: Side, B: Side, NA: str, NB: str, opts: ReadOptions, say: Callable[[str], None],
-             before: dict | None = None, want_profile: bool = False) -> AutoDone:
+             before: dict | None = None, want_profile: bool = False, found_partial: dict | None = None,
+             seconds: float | None = None) -> AutoDone:
     """Pair the columns, type them, pick the key, profile when asked - auto.auto_configure, with
     `before`, the profile held while it is current, reused for the key search."""
     t0 = time.perf_counter()
     fixes: list = []
     key: dict = {}
+    found: dict = {}
     new_map, notes, chosen, made = auto_configure(A, B, NA, NB, opts, say, profile=before,
-                                                  want_profile=want_profile, found_fixes=fixes, found_key=key)
+                                                  want_profile=want_profile, found_fixes=fixes, found_key=key,
+                                                  found_partial=found_partial, seconds=seconds, found_table=found)
     prof = (profile_key_for(A, B, specs_from(new_map), opts), made) if made is not None else None
     specs = setup_of(new_map).specs
     return AutoDone(new_map, notes, chosen, prof, key_formats_of(fixes), time.perf_counter() - t0,
                     key=key or None, types_changed=types_changed(build_table(A, B), new_map),
+                    steps_added=sum(1 for sp in specs if sp.a_steps or sp.b_steps),
+                    suggestions=(found["table"], found["combos"], found["how"]) if found else None,
+                    candidates=candidates_of(found, NA, NB), search_cut="stopped after" in found.get("how", ""))
+
+
+def candidates_of(found: dict, NA: str, NB: str, n: int = 5) -> list[dict]:
+    """The key search's best `n`, as the Auto panel lists them: columns, unique per side, distinct, repeats."""
+    if not found or found["table"] is None or not len(found["table"]):
+        return []
+    t = found["table"]
+    yes = lambda r, c: c in t.columns and r[c] == "yes"
+    return [{"columns": list(found["combos"][i]), "unique_a": yes(r, f"Unique in {NA}"), "unique_b": yes(r, f"Unique in {NB}"),
+             "distinct_a": int(r.get(f"Distinct in {NA}", 0) or 0), "distinct_b": int(r.get(f"Distinct in {NB}", 0) or 0),
+             "duplicate_rows": int(r.get("Duplicate rows", 0) or 0)}
+            for i, (_, r) in enumerate(t.head(n).iterrows()) if i < len(found["combos"])]
+
+
+def auto_partial(A: Side, B: Side, partial: dict, seconds: float) -> AutoDone:
+    """What Auto had worked out when it was stopped in the key search: the pairs, types and steps
+    (auto_configure's `found_partial`), no key."""
+    cmap = partial["cmap"]
+    cmap["Key"] = False
+    specs = setup_of(cmap).specs
+    return AutoDone(cmap, partial["notes"], [], None, None, seconds,
+                    types_changed=types_changed(build_table(A, B), cmap),
                     steps_added=sum(1 for sp in specs if sp.a_steps or sp.b_steps))
 
 
@@ -261,10 +304,11 @@ def types_changed(before: pd.DataFrame, after: pd.DataFrame) -> list[dict]:
     return out
 
 
-def auto_summary(done: AutoDone, cmap: pd.DataFrame, rev: str) -> dict:
+def auto_summary(done: AutoDone, cmap: pd.DataFrame, rev: str, stopped: bool = False) -> dict:
     """What Auto settled on, for the page's Auto panel: the key and its figures, the pairs and how
     they were made, the one-sided columns, the types changed and the steps added. `cmap` is the
-    table Auto put in place, `rev` the setup's version right after."""
+    table Auto put in place, `rev` the setup's version right after; `stopped` when Auto was stopped
+    in the key search and the table is what it had so far."""
     paired = _paired(cmap)
     by = paired["Matched by"]
     s = setup_of(cmap)
@@ -277,4 +321,5 @@ def auto_summary(done: AutoDone, cmap: pd.DataFrame, rev: str) -> dict:
             "pairs": len(s.specs), "by_name": int((by == "name").sum()),
             "by_similar": int(by.isin(["similar name", "guess - check"]).sum()), "by_data": int((by == "data").sum()),
             "only_a": len(s.only_a), "only_b": len(s.only_b),
-            "types_changed": list(done.types_changed), "steps_added": done.steps_added}
+            "types_changed": list(done.types_changed), "steps_added": done.steps_added, "stopped": stopped,
+            "candidates": done.candidates, "search_cut": done.search_cut}

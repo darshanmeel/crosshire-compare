@@ -37,6 +37,19 @@ RELATED = 90                # % beyond chance from which one column decides anot
 MAX_KEY_COLS = 4            # how many columns a combination may grow to - the page and the notes say it
 KEY_COLS = ["Key columns", "Distinct", "Unique", "Duplicate rows", "Null keys",
             "Looks like a key", "Why"]              # a table on its own, one row per candidate
+KEY_SECONDS = 60            # the key search's time limit per workspace, by default
+KEY_SECONDS_MIN = 5
+KEY_SECONDS_MAX = 1800
+
+
+class TimeUp(Exception):
+    """The key search ran past its time limit."""
+
+
+def search_seconds(settings: dict) -> float:
+    """The workspace's key-search time limit, within KEY_SECONDS_MIN..KEY_SECONDS_MAX."""
+    s = settings.get("key_seconds")
+    return float(KEY_SECONDS if s is None else min(max(s, KEY_SECONDS_MIN), KEY_SECONDS_MAX))
 
 
 def combo(cols: list[str]) -> str:
@@ -76,10 +89,13 @@ def key_uniqueness(A: Side, B: Side, specs: list[ColSpec], keys: list[str],
     return pd.DataFrame(rows)
 
 
-def looks_like(cols: list[str], affinity: dict[str, int], hashed: set[str] | frozenset[str]) -> str:
+def looks_like(cols: list[str], affinity: dict[str, int], hashed: set[str] | frozenset[str],
+               counters: set[str] | frozenset[str] = frozenset()) -> str:
     """The Looks like a key cell: yes, or what among the columns says otherwise."""
     if any(HASH_WORDS.search(c) or c in hashed for c in cols):
         return "checksum"
+    if len(cols) == 1 and cols[0] in counters:
+        return "row number"
     return "yes" if all(affinity[c] >= 0 for c in cols) else "measure columns"
 
 
@@ -126,6 +142,19 @@ def key_affinity(col: str, type_a: str, type_b: str = "", hashed: bool = False) 
     return score
 
 
+def row_counters(con, view: str, singles: dict[str, dict[str, int]], nulls: dict[str, int],
+                 rows: int) -> set[str]:
+    """The integer columns that only number the rows: no null, no repeat and no gap - the values
+    run min..max, as many as rows. Unique by construction, so no key whatever the name says."""
+    ints = {name for name, typ, *_ in con.execute(f"DESCRIBE {view}").fetchall() if "INT" in str(typ).upper()}
+    cols = [c for c in singles if c in ints and singles[c].get(view) == rows and not nulls.get(c, 0)]
+    if not cols or not rows:
+        return set()
+    spans = con.execute("SELECT " + ", ".join(f"max({ident(c)}) - min({ident(c)}) + 1" for c in cols)
+                        + f" FROM {view}").fetchone()
+    return {c for c, n in zip(cols, spans) if n == rows}
+
+
 def desbordante_available() -> bool:
     try:
         import desbordante  # noqa: F401
@@ -170,6 +199,7 @@ HOW_PYRO = "found with Desbordante PyroUCC as almost unique"
 HOW_SAMPLE = "unique on the {n:,}-row sample, not on every row"
 HOW_NEAR = "close to unique - among the most distinct of the combinations that repeat"
 HOW_WIDER = "unique on every row - one column more than a combination that repeats there"
+HOW_CUT = "on its own - the search stopped before combining it"
 
 
 def is_unique(d: dict[str, int], totals: dict[str, int]) -> bool:
@@ -249,16 +279,19 @@ def single_figures(con, views, cols: list[str], totals: dict[str, int] | None = 
 
 def rank(found: list[tuple[list[str], dict[str, int], str]], totals: dict[str, int],
          affinity: dict[str, int], unique_sets: list[frozenset],
-         overlap: dict[tuple, float] | None = None) -> None:
+         overlap: dict[tuple, float] | None = None, counters: set[str] | frozenset[str] = frozenset()
+         ) -> None:
     """Sort the candidates in place: unique first; a combination that only adds columns to a
     key that is already unique adds nothing, whatever the affinity of the extra columns says,
     so it goes below; on a pair, one with no values in common pairs no rows, so it goes
     below every one that pairs some - a row number each side counts for itself under a
     name and a date shared by both; then the ones that look like a key (no measure among
-    them); then the ones with an identifier in the name - emp_id above hire_date +
-    first_name + last_name, however key-like a name and a date read; then how close it comes -
-    distinct values per row, the same for every key - the share of values the other side has
-    when there is one, then fewer columns, then how key-like the names are on average.
+    them); then how close it comes - distinct values per row on the side where it repeats,
+    the same for every key; then the ones with an identifier in the name - emp_id above
+    hire_date + first_name + last_name, however key-like a name and a date read; then a row
+    counter (row_counters) last among equals - seq is unique by construction and pairs rows by
+    position, not by what they are; then the share of values the other side has when there is
+    one, then fewer columns, then how key-like the names are on average.
 
     How close it comes before the names, and the names averaged rather than summed: a sum
     grows with every column added, so four key-like names outscored the two that are the key
@@ -269,8 +302,9 @@ def rank(found: list[tuple[list[str], dict[str, int], str]], totals: dict[str, i
         return (not is_unique(d, totals), any(u < set(cols) for u in unique_sets),
                 overlap is not None and not overlap[tuple(cols)],
                 not all(affinity[c] >= 0 for c in cols),
-                not any(ID_WORDS.search(c) for c in cols),
                 -selectivity(d, totals),
+                not any(ID_WORDS.search(c) for c in cols),
+                len(cols) == 1 and cols[0] in counters,
                 -round(overlap[tuple(cols)]) if overlap is not None else 0,
                 len(cols),
                 -sum(affinity[c] for c in cols) / len(cols))
@@ -282,8 +316,51 @@ def search_keys(con, views, totals: dict[str, int], candidates: list[str],
                 affinity: dict[str, int], max_cols: int, want: int, say,
                 nulls_apart: bool = False, pairs=None, sampler=None,
                 key_sample: int = KEY_SAMPLE, shortlist: int = 0,
-                decided: tuple[set[frozenset], set[str]] | None = None
+                decided: tuple[set[frozenset], set[str]] | None = None,
+                seconds: float | None = None, on_found=None
                 ) -> tuple[list[tuple[list[str], dict[str, int], str]], list[frozenset], str]:
+    """search_levels within `seconds` (None: no limit): the clock is looked at before every
+    counting statement, and past it the search ends and returns what it found, ranked, the
+    note saying it was cut short - with nothing unique among it, the most selective columns as
+    well. `on_found(found)` gets the candidates so far, unranked, whenever there are more."""
+    found: list[tuple[list[str], dict[str, int], str]] = []
+    deadline = None if seconds is None else time.monotonic() + seconds
+    told = 0
+
+    def check() -> None:
+        nonlocal told
+        if deadline is not None and time.monotonic() > deadline:
+            raise TimeUp
+        if on_found is not None and len(found) > told:
+            told = len(found)
+            on_found(list(found))
+    try:
+        return search_levels(con, views, totals, candidates, singles, nulls, affinity, max_cols, want,
+                             say, nulls_apart, pairs, sampler, key_sample, shortlist, decided,
+                             found=found, check=check)
+    except TimeUp:
+        say(f"Stopped after {seconds:g} s - listing the best found so far…")
+    for i in range(len(views)):
+        con.execute(f"DROP TABLE IF EXISTS __keys_{i}")
+    unique_sets = [frozenset(cols) for cols, d, _ in found if is_unique(d, totals)]
+    if not unique_sets:
+        listed = {tuple(cols) for cols, _, _ in found}
+        rest = [c for c in candidates if (c,) not in listed and not all(singles[c][v] <= 1 for v in views)]
+        for c in sorted(rest, key=lambda c: -selectivity(singles[c], totals))[:want]:
+            found.append(([c], singles[c], HOW_CUT))
+    rank(found, totals, affinity, unique_sets)
+    return found, unique_sets, (f"Found by measuring every column, then combining them a level at a time"
+                                f" - stopped after {seconds:g} s - the best found so far")
+
+
+def search_levels(con, views, totals: dict[str, int], candidates: list[str],
+                  singles: dict[str, dict[str, int]], nulls: dict[str, int],
+                  affinity: dict[str, int], max_cols: int, want: int, say,
+                  nulls_apart: bool = False, pairs=None, sampler=None,
+                  key_sample: int = KEY_SAMPLE, shortlist: int = 0,
+                  decided: tuple[set[frozenset], set[str]] | None = None,
+                  found: list | None = None, check=lambda: None
+                  ) -> tuple[list[tuple[list[str], dict[str, int], str]], list[frozenset], str]:
     """The candidate search, over any number of side views on one connection - a pair, or a
     table on its own - a level at a time: every column on its own first; when none is
     unique, every pair; when no pair is, combinations of three; then of four (`max_cols`).
@@ -346,7 +423,7 @@ def search_keys(con, views, totals: dict[str, int], candidates: list[str],
         if nulls_apart or not nulls.get(c, 0):
             return n
         return {v: n[v] + 1 for v in views}
-    found: list[tuple[list[str], dict[str, int], str]] = []
+    found = [] if found is None else found        # the caller's list: what was found stays when time runs out
     seen: set[frozenset] = set()
     uniques: list[frozenset] = []          # the column sets found unique, as they are found
     keys: list[frozenset] = []             # the ones that pair rows - all of them on one table
@@ -383,6 +460,7 @@ def search_keys(con, views, totals: dict[str, int], candidates: list[str],
         return any(u < set(cols) for u in uniques)
 
     def count_many(table: str, combos: list[tuple], rows: int) -> list[int]:
+        check()
         return count_combos(con, table, combos, rows, nulls_apart)
 
     def distinct(cols) -> dict[str, int]:
@@ -512,6 +590,7 @@ def search_keys(con, views, totals: dict[str, int], candidates: list[str],
         nonlocal sampled
         if sampled:
             return
+        check()
         sampled = True
         picks = ", ".join(ident(c) for c in pool + measures)
         for i, v in enumerate(views):
@@ -856,7 +935,7 @@ def key_reasons(cols: list[str], d: dict[str, int], totals: dict[str, int], affi
 
 def suggest_keys(A: Side, B: Side, specs: list[ColSpec], name_a: str, name_b: str,
                  opts: ReadOptions, progress=None, max_cols: int = MAX_KEY_COLS, want: int = 8,
-                 profile: dict | None = None
+                 profile: dict | None = None, seconds: float | None = None, on_found=None
                  ) -> tuple[pd.DataFrame, list[list[str]], str]:
     """Candidate keys, best first - each with how much of A's values B shares and the
     reasons for its place - plus a note on how they were found. The search itself counts
@@ -864,7 +943,8 @@ def suggest_keys(A: Side, B: Side, specs: list[ColSpec], name_a: str, name_b: st
     (see search_keys). What is unique there is verified on B - unique there too, and
     sharing values - and only then is it a key that ends the search; one that fails on B
     is listed but the search goes on. A profile of the same columns supplies the
-    single-column figures, so they are not measured twice."""
+    single-column figures, so they are not measured twice. `seconds` and `on_found(table,
+    combos, note)` as search_keys has them - the table built from the candidates so far."""
     say = progress or (lambda _msg: None)
     candidates = [s.canon for s in specs]
     say(f"Reading both sides ({len(candidates)} columns)…")
@@ -887,6 +967,7 @@ def suggest_keys(A: Side, B: Side, specs: list[ColSpec], name_a: str, name_b: st
     hashed = {c for c in could_be_hashed(specs, stats) if looks_hashed(con, "probe_a", c)}
     affinity = {s.canon: key_affinity(s.canon, A.schema.get(s.a_src, ""),
                                       B.schema.get(s.b_src, ""), s.canon in hashed) for s in specs}
+    counters = row_counters(con, "probe_a", singles, nulls, totals["probe_a"])
     ov: dict[tuple, float] = {}
 
     def overlap(cols: list[str]) -> float:
@@ -926,48 +1007,58 @@ def suggest_keys(A: Side, B: Side, specs: list[ColSpec], name_a: str, name_b: st
         return {frozenset(c) for c in combos
                 if b_count[tuple(c)] == totals["probe_b"] and overlap(c) > 0}
 
+    def tabulate(found: list) -> tuple[pd.DataFrame, list[list[str]]]:
+        """The best `want` of the candidates, verified on B, ranked, as the table."""
+        found = found[:want * 2]                   # B and the overlap are measured on the best of them
+        on_b([tuple(cols) for cols, _, _ in found])
+        found = [(cols, {**d, "probe_b": b_count[tuple(cols)]}, how) for cols, d, how in found]
+        unique_sets = [frozenset(cols) for cols, d, _ in found if is_unique(d, totals)]
+        for cols, _, _ in found:
+            overlap(cols)
+        rank(found, totals, affinity, unique_sets, ov, counters)
+        found = found[:want]
+        # a combination that shares nothing: which of its columns is the reason
+        single_ov = {c: overlap([c]) for cols, _, _ in found if len(cols) > 1 and ov[tuple(cols)] == 0
+                     for c in cols}
+        table = pd.DataFrame([{
+            "Key columns": " + ".join(cols),
+            f"Distinct in {name_a}": d["probe_a"],
+            f"Distinct in {name_b}": d["probe_b"],
+            f"Unique in {name_a}": "yes" if d["probe_a"] == totals["probe_a"] else "no",
+            f"Unique in {name_b}": "yes" if d["probe_b"] == totals["probe_b"] else "no",
+            "Unique on both": "yes" if is_unique(d, totals) else "no",
+            "Duplicate rows": (totals["probe_a"] - d["probe_a"]) + (totals["probe_b"] - d["probe_b"]),
+            "Overlap %": round(ov[tuple(cols)], 1),
+            "Looks like a key": looks_like(cols, affinity, hashed, counters),
+            "Why": key_reasons(cols, d, totals, affinity, nulls, ov[tuple(cols)], unique_sets, how,
+                               name_a, name_b, single_ov, hashed=hashed),
+        } for cols, d, how in found])
+        return table, [cols for cols, _, _ in found]
+
+    def so_far(found: list) -> None:
+        rank(found, lead, affinity, [])             # the best on A first, as the search counts them
+        on_found(*tabulate(found), "the search is still going")
+
     # the levels are counted on A alone - every column, then the combinations - and what is
     # unique there is verified on B: half the counting of measuring both sides at every level
     found, unique_sets, note = search_keys(con, ("probe_a",), lead, candidates, singles, nulls,
                                            affinity, max_cols, want, say,
-                                           pairs=verified, sampler=sampler)
+                                           pairs=verified, sampler=sampler, seconds=seconds,
+                                           on_found=so_far if on_found else None)
     note += f" - counted on {name_a} alone, every candidate verified on {name_b}"
     if used_profile:
         note += " - single-column figures from the profile"
-
-    n_found = len(found)
-    found = found[:want * 2]                       # B and the overlap are measured on the best of them
-    say(f"Verifying {len(found)} candidate(s) on {name_b}…")
-    on_b([tuple(cols) for cols, _, _ in found])
-    found = [(cols, {**d, "probe_b": b_count[tuple(cols)]}, how) for cols, d, how in found]
-    unique_sets = [frozenset(cols) for cols, d, _ in found if is_unique(d, totals)]
-    for cols, _, _ in found:
-        overlap(cols)
-    rank(found, totals, affinity, unique_sets, ov)
-    found = found[:want]
-    note = cut_said(note, want, n_found)
-    # a combination that shares nothing: which of its columns is the reason
-    single_ov = {c: overlap([c]) for cols, _, _ in found if len(cols) > 1 and ov[tuple(cols)] == 0
-                 for c in cols}
-    table = pd.DataFrame([{
-        "Key columns": " + ".join(cols),
-        f"Distinct in {name_a}": d["probe_a"],
-        f"Distinct in {name_b}": d["probe_b"],
-        "Unique on both": "yes" if is_unique(d, totals) else "no",
-        "Duplicate rows": (totals["probe_a"] - d["probe_a"]) + (totals["probe_b"] - d["probe_b"]),
-        "Overlap %": round(ov[tuple(cols)], 1),
-        "Looks like a key": looks_like(cols, affinity, hashed),
-        "Why": key_reasons(cols, d, totals, affinity, nulls, ov[tuple(cols)], unique_sets, how,
-                           name_a, name_b, single_ov, hashed=hashed),
-    } for cols, d, how in found])
-    return table, [cols for cols, _, _ in found], note
+    say(f"Verifying {min(len(found), want * 2)} candidate(s) on {name_b}…")
+    table, combos = tabulate(found)
+    return table, combos, cut_said(note, want, len(found))
 
 
 def suggest_keys_single(P: Side, specs: list[ColSpec], name: str, opts: ReadOptions,
                         progress=None, max_cols: int = MAX_KEY_COLS, want: int = 3,
                         con=None, view: str | None = None, stats: pd.DataFrame | None = None,
                         key_sample: int = 0, shortlist: int = 0,
-                        decided: tuple[set[frozenset], set[str]] | None = None
+                        decided: tuple[set[frozenset], set[str]] | None = None,
+                        seconds: float | None = None, on_found=None
                         ) -> tuple[pd.DataFrame, list[list[str]], str]:
     """Candidate keys of a table on its own, best first - the Profiling page - each with the
     reasons for its place, plus a note on how they were found. The best `want` are listed:
@@ -980,7 +1071,7 @@ def suggest_keys_single(P: Side, specs: list[ColSpec], name: str, opts: ReadOpti
     random sample of that many rows and checks the best `shortlist` on every row (see
     search_keys); without it, level by level as on a pair. `decided` is the dependency
     matrix's (pairs where one column decides the other, the columns it covers), so the pairs
-    are not measured again."""
+    are not measured again. `seconds` and `on_found(table, combos, note)` as suggest_keys has them."""
     say = progress or (lambda _msg: None)
     candidates = [s.canon for s in specs]
     if con is None:
@@ -1003,6 +1094,7 @@ def suggest_keys_single(P: Side, specs: list[ColSpec], name: str, opts: ReadOpti
               if looks_hashed(con, view, c)}
     affinity = {s.canon: key_affinity(s.canon, P.schema.get(s.a_src, ""), hashed=s.canon in hashed)
                 for s in specs}
+    counters = row_counters(con, view, singles, nulls, totals[view])
     # the search keeps the rows with a null key apart, as key_uniqueness does: they identify
     # nothing, so they are neither distinct nor duplicates, and a combination is unique only
     # with none - the way the table reads Unique, so the rank, the unique sets and the
@@ -1013,11 +1105,45 @@ def suggest_keys_single(P: Side, specs: list[ColSpec], name: str, opts: ReadOpti
         register(con, P, name, [s for s in specs if s.canon in cols], "A", opts,
                  materialize=True, sample=n)
 
+    def tabulate(found: list, unique_sets: list[frozenset]) -> tuple[pd.DataFrame, list[list[str]]]:
+        """The listed candidates as the table: what is left to count is how many rows each
+        combination has with a null key, all in one query - a single column has them measured
+        already."""
+        multi = [cols for cols, _, _ in found if len(cols) > 1]
+        null_keys: dict[tuple, int] = {}
+        if multi:
+            picks = ", ".join(f"count(*) FILTER (WHERE {any_null(cols)})" for cols in multi)
+            row = con.execute(f"SELECT {picks} FROM {view}").fetchone()
+            null_keys = {tuple(cols): n for cols, n in zip(multi, row)}
+        rows = totals[view]
+        table = []
+        for cols, d, how in found:
+            dist, nk = d[view], null_keys.get(tuple(cols), nulls.get(cols[0], 0))
+            dup = rows - nk - dist
+            table.append({
+                "Key columns": " + ".join(cols),
+                "Distinct": dist,
+                "Unique": "yes" if not dup and not nk else "no",
+                "Duplicate rows": dup,
+                "Null keys": nk,
+                "Looks like a key": looks_like(cols, affinity, hashed, counters),
+                "Why": key_reasons(cols, d, totals, affinity, nulls, None, unique_sets, how, name,
+                                   null_keys=nk, hashed=hashed),
+            })
+        return pd.DataFrame(table, columns=KEY_COLS), [cols for cols, _, _ in found]
+
+    def so_far(found: list) -> None:
+        unique_sets = [frozenset(cols) for cols, d, _ in found if is_unique(d, totals)]
+        rank(found, totals, affinity, unique_sets, counters=counters)
+        on_found(*tabulate(found[:want], unique_sets), "the search is still going")
+
     found, unique_sets, note = search_keys(con, views, totals, candidates, singles, nulls,
                                            affinity, max_cols, want, say, nulls_apart=True,
-                                           sampler=sampler, decided=decided,
+                                           sampler=sampler, decided=decided, seconds=seconds,
+                                           on_found=so_far if on_found else None,
                                            **({"key_sample": key_sample, "shortlist": shortlist or 10}
                                               if key_sample else {}))
+    rank(found, totals, affinity, unique_sets, counters=counters)
     if used_profile:
         note += " - single-column figures from the profile"
     # level by level, beside a key only keys are listed; a combination that is not unique is
@@ -1025,29 +1151,5 @@ def suggest_keys_single(P: Side, specs: list[ColSpec], name: str, opts: ReadOpti
     keys = [f for f in found if is_unique(f[1], totals)]
     found = found if key_sample else keys or found
     note = cut_said(note, want, len(found))
-    found = found[:want]
-
-    # what is left to count is how many rows each combination has with a null key, all in
-    # one query - a single column has them measured already
-    multi = [cols for cols, _, _ in found if len(cols) > 1]
-    null_keys: dict[tuple, int] = {}
-    if multi:
-        picks = ", ".join(f"count(*) FILTER (WHERE {any_null(cols)})" for cols in multi)
-        row = con.execute(f"SELECT {picks} FROM {view}").fetchone()
-        null_keys = {tuple(cols): n for cols, n in zip(multi, row)}
-    rows = totals[view]
-    table = []
-    for cols, d, how in found:
-        dist, nk = d[view], null_keys.get(tuple(cols), nulls.get(cols[0], 0))
-        dup = rows - nk - dist
-        table.append({
-            "Key columns": " + ".join(cols),
-            "Distinct": dist,
-            "Unique": "yes" if not dup and not nk else "no",
-            "Duplicate rows": dup,
-            "Null keys": nk,
-            "Looks like a key": looks_like(cols, affinity, hashed),
-            "Why": key_reasons(cols, d, totals, affinity, nulls, None, unique_sets, how, name,
-                               null_keys=nk, hashed=hashed),
-        })
-    return pd.DataFrame(table, columns=KEY_COLS), [cols for cols, _, _ in found], note
+    table, combos = tabulate(found[:want], unique_sets)
+    return table, combos, note

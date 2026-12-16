@@ -69,9 +69,12 @@ def test_polling_public_while_a_job_finishes_never_raises():
         return {"x": 1}
 
     e = jobs.start(ws, "Compare", "Comparing…", work)
+    assert jobs.public(e)["stoppable"] is True and jobs.public(e)["stopping"] is False
     go.set()
     while e["state"] == "running":
         assert "result" not in jobs.public(e)
+    assert jobs.public(e)["stoppable"] is False
+    assert jobs.note(ws, "Auto decisions", "n", [])["stoppable"] is False
     assert "result" not in jobs.public(e) and e["result"] == {"x": 1}
 
 

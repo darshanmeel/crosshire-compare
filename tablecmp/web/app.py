@@ -90,6 +90,10 @@ def create_app() -> FastAPI:
             raise HTTPException(404, "No such job in this workspace.")
         return jobs.public(e)
 
+    @app.post("/api/jobs/{job_id}/stop")
+    def stop_job(job_id: str, ws: Workspace = Depends(workspace)) -> dict:
+        return jobs.stop(ws, job_id)
+
     from fastapi.responses import Response as RawResponse
 
     from .. import connforms, filepick

@@ -2,9 +2,9 @@
 // session outside React's tree (like the view), so a rail step or the Auto panel can open one.
 import { useSyncExternalStore } from "react";
 
-export type DisclosureName = "sources" | "rows" | "run-settings";
+export type DisclosureName = "sources" | "rows" | "values" | "run-settings";
 
-const START: Record<DisclosureName, boolean> = { sources: true, rows: false, "run-settings": false };
+const START: Record<DisclosureName, boolean> = { sources: true, rows: false, values: false, "run-settings": false };
 let open = START;
 const subs = new Set<() => void>();
 

@@ -19,27 +19,44 @@ DATEY = re.compile(r"date|day|time|stamp|_dt$|_at$|^dt_|period|month|year", re.I
 PROBE_ROWS = 50_000
 
 
+def cast_word(t: str) -> str:
+    """Whether t is a word a timestamp cast or strptime reads whatever the format: infinity, epoch."""
+    return f"regexp_full_match({t}, '[+-]?(inf|infinity|epoch)', 'i')"
+
+
+def read_date(t: str) -> str:
+    """Text t as a date by any of the usual spellings (cast_date, then FALLBACK_FORMATS) - tried only
+    where one can succeed, which is most of Auto's time saved: 6-8 digits only as %Y%m%d; else only
+    text with a - / . : or space that is not a plain number, or a word a timestamp cast takes."""
+    some = (f"{cast_word(t)} OR (regexp_matches({t}, '[-/.: ]') "
+            f"AND NOT regexp_full_match({t}, '[+-]?([0-9]+[.]?[0-9]*|[.][0-9]+)'))")
+    return (f"CASE WHEN regexp_full_match({t}, '[0-9]{{6,8}}') THEN coalesce({cast_date(t)}, try_strptime({t}, '%Y%m%d')) "
+            f"WHEN {some} THEN coalesce({cast_date(t)}, {strptime_any(t)}) END")
+
+
 def probe_types(side: Side, specs: list[ColSpec], which: str, opts: ReadOptions
                 ) -> dict[str, dict[str, int]]:
     """One pass over the first PROBE_ROWS rows: how many values of each column read as
     a number, a number once commas go, an ISO date, d/m/y, m/d/y, any known date
     spelling, a date with a time of day, or a boolean."""
-    aggs, names = [], []
-    for sp in specs:
+    aggs, names, inner = [], [], []
+    for i, sp in enumerate(specs):
         t = f"trim({fold_nulls(raw_text(side, sp.src(which)), opts.tokens)})"
-        ts = f"coalesce({cast_date(t)}, {strptime_any(t)})"
+        inner += [f"{t} AS t{i}",            # the date read once, and only where it can succeed
+                  f"{read_date(t)} AS d{i}"]
+        t, ts = f"t{i}", f"d{i}"
         aggs += [f"count({t})",
                  f"count(try_cast({t} AS DOUBLE))",
                  f"count(try_cast(replace({t}, ',', '') AS DOUBLE))",
                  f"count(try_cast({t} AS TIMESTAMP))",
-                 f"count(try_strptime({t}, '%d/%m/%Y'))",
-                 f"count(try_strptime({t}, '%m/%d/%Y'))",
+                 f"count(CASE WHEN contains({t}, '/') OR {cast_word(t)} THEN try_strptime({t}, '%d/%m/%Y') END)",
+                 f"count(CASE WHEN contains({t}, '/') OR {cast_word(t)} THEN try_strptime({t}, '%m/%d/%Y') END)",
                  f"count({ts})",
                  f"count(*) FILTER (WHERE CAST({ts} AS TIME) <> TIME '00:00:00')",
                  f"count(try_cast({t} AS BOOLEAN))"]
         names.append(sp.canon)
-    row = scratch().execute(f"SELECT {', '.join(aggs)} FROM (SELECT * FROM {source_expr(side)} "
-                            f"LIMIT {PROBE_ROWS})").fetchone()
+    row = scratch().execute(f"SELECT {', '.join(aggs)} FROM (SELECT {', '.join(inner)} FROM "
+                            f"(SELECT * FROM {source_expr(side)} LIMIT {PROBE_ROWS}))").fetchone()
     keys = ("n", "num", "num_nc", "iso", "dmy", "mdy", "anydate", "has_time", "bool")
     return {c: dict(zip(keys, (int(v) for v in row[9 * i: 9 * i + 9])))
             for i, c in enumerate(names)}
@@ -133,14 +150,18 @@ def _take_fixes(cmap: pd.DataFrame, specs: list[ColSpec], fixes: list[Fix], note
 
 def auto_configure(A: Side, B: Side, name_a: str, name_b: str, opts: ReadOptions, say,
                    profile: dict | None = None, want_profile: bool = False,
-                   found_fixes: list | None = None, found_key: dict | None = None
-                   ) -> tuple[pd.DataFrame, list[str], list[str], dict | None]:
+                   found_fixes: list | None = None, found_key: dict | None = None,
+                   found_partial: dict | None = None, seconds: float | None = None,
+                   found_table: dict | None = None) -> tuple[pd.DataFrame, list[str], list[str], dict | None]:
     """Pair, type, key, compare - from the data. Returns the column table, the notes, the key,
     and the profile that fed the key search: the one passed in when it was measured on the
     specs Auto settled on, the one made here when `want_profile` is on and there was no such
     profile, or None. Key columns written differently on the two sides are fixed when the
     fix is simple and suggested when not; each fix goes onto `found_fixes` when given. When a key
-    is chosen, `found_key` (when given) gets its figures from the key search's own table."""
+    is chosen, `found_key` (when given) gets its figures from the key search's own table.
+    `found_partial` (when given) gets the table and notes as they stand before the key search -
+    what a Stop during the search keeps. `seconds` limits the key search; `found_table` (when given)
+    gets its candidates (table, combos, how), so the page can list them and use one."""
     notes: list[str] = []
     say("Pairing columns by name…")
     cmap = build_table(A, B)
@@ -198,8 +219,12 @@ def auto_configure(A: Side, B: Side, name_a: str, name_b: str, opts: ReadOptions
     if profile:
         notes += list(profile.get("notes", []))
 
+    if found_partial is not None:
+        found_partial.update(cmap=cmap.copy(), notes=list(notes))
     say("Finding the key - unique column combinations on both sides…")
-    table, combos, how = suggest_keys(A, B, specs, name_a, name_b, opts, progress=say, profile=profile)
+    table, combos, how = suggest_keys(A, B, specs, name_a, name_b, opts, progress=say, profile=profile, seconds=seconds)
+    if found_table is not None:
+        found_table.update(table=table, combos=combos, how=how)
     cmap["Key"] = False
     chosen: list[str] = []
     if combos:

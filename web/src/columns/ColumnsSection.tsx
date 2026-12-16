@@ -5,7 +5,8 @@ import type { ReactNode } from "react";
 import { useCompareNow } from "../compare/useCompare";
 import { useSetup, type SetupReady } from "../setup/api";
 import { useLog } from "../shell/LogPanel";
-import { Callout, Pill, Seg } from "../ui/kit";
+import { useSources } from "../sources/useSources";
+import { Callout, Loading, Pill, Seg } from "../ui/kit";
 import { ColumnsBox } from "./ColumnsBox";
 import { subLine } from "./pairing";
 import { RunningTable } from "./RunningTable";
@@ -64,6 +65,10 @@ function Ready({ s }: { s: SetupReady }) {
 
 export function ColumnsSection() {
   const { data: s } = useSetup();
+  const sides = useSources().data?.sides;
   if (s?.ready) return <Ready s={s} />;
+  if (sides?.A.loaded && sides?.B.loaded) {          // both loaded: the first /api/setup is building the table
+    return <Shell sub={<Pill tone="run">pairing columns…</Pill>}><Loading>Pairing the columns of both files…</Loading></Shell>;
+  }
   return <Shell sub="appears once both sides are loaded">{BEFORE}</Shell>;
 }

@@ -37,4 +37,5 @@
 @media (max-width: 600px) {
   .compare-bar { padding: 10px 12px; }
   .compare-bar .grow { display: none; }
+  .compare-bar .help { display: none; }   /* the settings line is in the Run settings fold; the bar stays one row */
 }

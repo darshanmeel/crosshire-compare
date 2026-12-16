@@ -120,6 +120,22 @@ test("Suggest keys runs as a job with its disc; the candidates are chips picked 
   await waitFor(() => expect(sent(calls, "/api/setup/keys/use")).toEqual([{ picks: [1, 0] }]));
 });
 
+test("Stop the search after: the limit beside Suggest keys, written when the box is left", async () => {
+  const calls = stub({
+    "/api/setup/keys": () => KEYS, "/api/setup": () => setup(),
+    "GET /api/setup/keys/limit": () => ({ seconds: 60, default: 60, min: 5, max: 1800 }),
+    "PUT /api/setup/keys/limit": () => ({ seconds: 120, default: 60, min: 5, max: 1800 }),
+  });
+  mount(<KeyBox />);
+  const box = await screen.findByLabelText("Stop the search after");
+  expect(box).toHaveValue(60);
+  await userEvent.clear(box);
+  await userEvent.type(box, "120");
+  await userEvent.tab();
+  await waitFor(() => expect(sent(calls, "/api/setup/keys/limit", "PUT")).toEqual([{ seconds: 120 }]));
+  expect(await screen.findByLabelText("Stop the search after")).toHaveValue(120);
+});
+
 test("a checked key: the uniqueness line and its table; a key written differently: Apply, and Dismiss", async () => {
   const checked: KeysView = { ...KEYS, keys: ["emp_id"], mode: "key",
     report: { said: { tone: "success", text: "**emp_id** identifies a single row on both sides." },
@@ -252,19 +268,19 @@ test("Rows to read after a page reload, the setup never drawn: Apply keeps the s
 });
 
 // ---- Profile by bucket, Run settings ------------------------------------------------------
-function Held({ k }: { k: string }) { const [v] = usePick<string[]>(k, []); return <output aria-label={k}>{v.join(",")}</output>; }
+function Held({ k }: { k: string }) { const [v] = usePick<string[] | null>(k, null); return <output aria-label={k}>{(v ?? []).join(",")}</output>; }
 
-test("Profile by bucket: the tick and the column go into every bucket's kept columns, and come out again", async () => {
+test("Profile by bucket: the tick and the column go into every bucket's picked columns on the tab, and come out again", async () => {
   stub({ "/api/setup": () => KEYED });
-  mount(<><BucketCard /><Held k="bucket_cols_differ" /><Held k="bucket_cols_left" /></>);
+  mount(<><BucketCard /><Held k="bucket_pick_differ" /><Held k="bucket_pick_left" /></>);
   const tick = await screen.findByLabelText("Count a column in every bucket");
   expect(screen.getByLabelText("Bucket column")).toBeDisabled();
   await userEvent.click(tick);
-  expect(screen.getByLabelText("bucket_cols_differ")).toHaveTextContent("salary");     // the first that is not the key
+  expect(screen.getByLabelText("bucket_pick_differ")).toHaveTextContent("salary");     // the first that is not the key
   await userEvent.selectOptions(screen.getByLabelText("Bucket column"), "emp_id");
-  expect(screen.getByLabelText("bucket_cols_left")).toHaveTextContent(/^emp_id$/);
+  expect(screen.getByLabelText("bucket_pick_left")).toHaveTextContent(/^emp_id$/);
   await userEvent.click(tick);
-  expect(screen.getByLabelText("bucket_cols_differ")).toHaveTextContent(/^$/);
+  expect(screen.getByLabelText("bucket_pick_differ")).toHaveTextContent(/^$/);
 });
 
 test("Run settings: Re-run on every change, Profile both sides first and Rows to display go to the compare settings", async () => {
@@ -276,6 +292,16 @@ test("Run settings: Re-run on every change, Profile both sides first and Rows to
   await userEvent.clear(rows);
   await userEvent.type(rows, "2049{Enter}");
   await waitFor(() => expect(sent(calls, "/api/compare/settings", "PUT")).toEqual([{ auto_rerun: true }, { auto_profile: true }, { display_rows: 2000 }]));
+});
+
+test("Run settings: Simple compare is a checkbox kept as a compare setting, its help on it", async () => {
+  const calls = stub({ "/api/compare": () => compareState(), "PUT /api/compare/settings": () => ({ ...compareState().settings, simple: true }) });
+  mount(<RunSettingsCard />);
+  const box = await screen.findByRole("checkbox", { name: "Simple compare" });
+  expect(box).not.toBeChecked();
+  expect(box.closest("label")).toHaveAttribute("title", "Counts, column mismatches and differing rows only - no report, no value profiles");
+  await userEvent.click(box);
+  await waitFor(() => expect(sent(calls, "/api/compare/settings", "PUT")).toEqual([{ simple: true }]));
 });
 
 test("Run settings: Tables as is kept as a compare setting for the next run", async () => {

@@ -9,6 +9,7 @@ export type DiffRowsPage = {
   keys: string[]; columns: string[]; only_a: string[]; only_b: string[];
   by_column: { column: string; n: number }[]; column: string; total: number; offset: number;
   frame: Frame; marks: string[][]; cells: number[]; file: string; note: string;
+  numeric?: string[];         // the compared columns read as numbers: their differing cells show Δ
 };
 /** One row per key: the key values, A's and B's value of every column, the columns that differ. */
 export type KeyRow = { key: unknown[]; a: Record<string, unknown>; b: Record<string, unknown>; diff: Set<string>; n: number };
@@ -33,12 +34,12 @@ export const useNearMatch = (runId: string, enabled = true) =>
   useQuery({ enabled, staleTime: Infinity, queryKey: ["results", runId, "near-match"],
              queryFn: () => api.get<Frame>(`/api/results/${runId}/near-match`) });
 
-export function useDiffRows(runId: string, column: string) {
+export function useDiffRows(runId: string, column: string, delta = false) {
   return useInfiniteQuery<DiffRowsPage, Error, InfiniteData<DiffRowsPage>, string[], number>({
-    queryKey: ["results", runId, "diff-rows", column], staleTime: Infinity, initialPageParam: 0, 
+    queryKey: ["results", runId, "diff-rows", column, delta ? "delta" : "cells"], staleTime: Infinity, initialPageParam: 0, 
     placeholderData: (prev, q) => (q?.queryKey[1] === runId ? prev : undefined),   // a filter switch keeps the table up
     queryFn: ({ pageParam }) => api.get<DiffRowsPage>(
-      `/api/results/${runId}/diff-rows?offset=${pageParam}&limit=${PAGE}${column ? `&column=${encodeURIComponent(column)}` : ""}`),
+      `/api/results/${runId}/diff-rows?offset=${pageParam}&limit=${PAGE}${column ? `&column=${encodeURIComponent(column)}` : ""}${delta ? "&sort=delta" : ""}`),
     getNextPageParam: (last) => (last.offset + last.marks.length < last.total ? last.offset + last.marks.length : undefined),
   });
 }

@@ -49,3 +49,18 @@ def test_csvdiff_on_a_cp1252_console_prints_a_file_name_it_cannot_spell(tmp_path
     assert p.returncode == 0                                  # identical, said by the comparison
     assert "comparing hr?jan" in p.stdout.decode("cp1252")
     assert (tmp_path / "out").is_dir()                        # the reports keep the real name, in UTF-8
+
+
+def test_duplicate_key_rows_are_said_and_the_workbook_is_written(tmp_path, monkeypatch):
+    conf, _, _ = _config(tmp_path, monkeypatch)
+    path = tmp_path / "config.json"
+    path.write_text(json.dumps(conf), encoding="utf-8")
+    hr, pay = (EX / "hr_employees.csv").read_text(encoding="utf-8").splitlines(), \
+        (EX / "payroll_employees.csv").read_text(encoding="utf-8").splitlines()
+    (tmp_path / "a.csv").write_text("\n".join(hr[:3]) + "\n", encoding="utf-8")
+    (tmp_path / "b.csv").write_text("\n".join(pay[:3] + pay[2:3]) + "\n", encoding="utf-8")   # the second row twice
+    p = _cli(tmp_path, str(path), "--left", str(tmp_path / "a.csv"), "--right", str(tmp_path / "b.csv"), "-q", "--xlsx")
+    out, err = p.stdout.decode("cp1252"), p.stderr.decode("cp1252")
+    assert "Traceback" not in err, err
+    assert p.returncode == 1 and "· 1 duplicate-key rows" in out and "0 only right" in out
+    assert len(list((tmp_path / "work").glob("*/*__results.xlsx"))) == 1

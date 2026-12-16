@@ -12,9 +12,10 @@ from .workspace import Workspace
 
 TAGS = ("A", "B", "P")
 PAGE = {"A": "Compare", "B": "Compare", "P": "Profiling"}      # whose run disc a side's job lights
-# what is worked out from the sides - gone when one is loaded again (state.drop_result / finish)
-DROPPED_ON_NEW_SIDE = {"AB": ("result", "cmap", "cmap_seed", "profile", "key_report", "key_suggestions",
-                              "data_match", "compare_said"),
+# what is worked out from the sides - gone when one is loaded again (state.drop_result / finish).
+# The column table stays: setupws.table carries it over to the new files.
+DROPPED_ON_NEW_SIDE = {"AB": ("result", "profile", "key_report", "key_suggestions", "data_match", "compare_said",
+                              "auto_summary", "looks_like", "looks_said", "key_formats"),
                        "P": ("profile_P", "profile_memo_P")}
 
 
@@ -60,6 +61,8 @@ def put_side(ws: Workspace, tag: str, new: Side) -> None:
     """The loaded side takes its place: what the old one read and nothing holds goes, and so
     does everything worked out from it - the run's DuckDB connection closed first."""
     p = panel(ws, tag)
+    if tag != "P" and p.side.loaded:
+        ws.data.setdefault("carry_from", {}).setdefault(tag, p.side.label)     # the file the setup was made on
     retire(p.side, new, p.fetched.path if p.fetched else "")
     p.side = new
     p.values = {}

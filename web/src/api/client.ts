@@ -30,7 +30,8 @@ export const api = {
     }).then((r) => parse<T>(r)),
 };
 
-export type LogEntry = { id: string; at: string; kind: string; label: string; state: "running" | "done" | "error"; seconds: number | null; lines: string[]; page: string; slot?: string };
+export type LogEntry = { id: string; at: string; kind: string; label: string; state: "running" | "done" | "error" | "stopped"; seconds: number | null; lines: string[]; page: string; slot?: string;
+  stoppable?: boolean; stopping?: boolean };       // a running Compare, Auto, Profile, Key search or Excel job can be stopped
 export type Meta = {
   app_name: string; tagline: string; theme: string; mode?: "light" | "dark"; kinds: Record<string, string>; form: FormSpec; filepick: boolean;
   examples?: { A: string; B: string } | null;     // the sample pair's paths, when it is installed beside the app

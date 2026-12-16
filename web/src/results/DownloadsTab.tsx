@@ -4,7 +4,9 @@
 // is a run setting (Run settings under Rows); this tab says what it is and links there.
 import { useState, type ReactNode } from "react";
 import { useMutation, useQueryClient } from "@tanstack/react-query";
-import { api } from "../api/client";
+import { api, type LogEntry } from "../api/client";
+import { useJobOfKind } from "../api/useJob";
+import { RunDisc } from "../shell/RunDisc";
 import type { RunView } from "../compare/types";
 import { goToSection, setView } from "../shell/view";
 import { Icon } from "../ui/icons";
@@ -17,6 +19,7 @@ import { useSummary } from "./useSummary";
 import "./detail.css";
 
 const FORMATS = { csv: "CSV", parquet: "Parquet", both: "CSV and Parquet" } as const;
+const XLSX_WHAT = "Summary, differing rows, one-sided rows and duplicate keys - up to 50,000 rows a sheet";
 const ZIP_HELP = "Every file of this run in one archive - the paired rows written first when they are not on disk yet - next to the run folder";
 
 /** Run settings, under Rows, with its fold open - where Tables as is set for the next run. */
@@ -31,6 +34,7 @@ function rowsOf(run: RunView, s: ReturnType<typeof useSummary>["data"]): Rows {
   const cells = i < 0 ? undefined : Number(run.verdict.segments[i].text.replace(/,/g, ""));
   const c = s ? countsOf(s) : null;
   return { "cell_diffs.csv": Number.isFinite(cells) ? cells : undefined, "left_only.csv": c?.onlyA, "right_only.csv": c?.onlyB,
+           "left_duplicates.csv": c?.dupA, "right_duplicates.csv": c?.dupB,
            "paired.csv": c?.matched, "columns.csv": s?.ledger.rows.length, "summary.csv": 1 };
 }
 
@@ -45,6 +49,9 @@ function describe(suffix: string, NA: string, NB: string): { what: ReactNode; fa
     "cell_diffs.csv": { what: `Every differing cell - key, column, ${NA} value, ${NB} value`, order: 3, pick: true },
     "left_only.csv": { what: `Rows with no partner in ${NB}, as read`, order: 5 },
     "right_only.csv": { what: `Rows with no partner in ${NA}, as read`, order: 6 },
+    "left_duplicates.csv": { what: `${NA} rows whose key repeats more often than in ${NB} - no partner left for them`, order: 6.2 },
+    "right_duplicates.csv": { what: `${NB} rows whose key repeats more often than in ${NA} - no partner left for them`, order: 6.3 },
+    "results.xlsx": { what: XLSX_WHAT, fact: "opens in Excel", order: 6.8, pick: true },
     "paired.csv": { what: `Every matched row, ${NA} beside ${NB}`, order: 7 },
     "config.json": { what: "Sources, pairs, steps, key, filters - reruns this exact comparison; never a password or the data", fact: "re-runnable", order: 8, pick: true },
     "columns.csv": { what: "Column metadata for both sides - names, detected types, roles", order: 9 },
@@ -68,6 +75,19 @@ export function DownloadsTab({ run, limit }: { run: RunView; limit: number }) {
     onSuccess: (d, what) => { put(d); if (what === "zip" && d.zip) download(fileUrl(run.id, d.zip.name), d.zip.name); },
   });
   const [picked, setPicked] = useState<Set<string> | null>(null);
+  const [xlsxFailed, setXlsxFailed] = useState("");
+  const xlsx = useJobOfKind("Excel", "Compare", "", (e: LogEntry) => {
+    if (e.state === "error") setXlsxFailed(e.lines[e.lines.length - 1] ?? "The workbook could not be written.");
+    qc.invalidateQueries({ queryKey: filesKey(run.id, limit) });
+  });
+  const writeXlsx = async () => {
+    setXlsxFailed("");
+    try {
+      const e = await api.send<LogEntry>("POST", `/api/results/${run.id}/xlsx`);
+      xlsx.follow(e.id);
+      qc.invalidateQueries({ queryKey: ["log"] });
+    } catch (x) { setXlsxFailed((x as Error).message); }
+  };
   if (f.error) return <div className="rd"><Failed error={f.error} /></div>;
   const d = f.data;
   if (!d) return <div className="rd"><Loading>Reading…</Loading></div>;
@@ -86,6 +106,11 @@ export function DownloadsTab({ run, limit }: { run: RunView; limit: number }) {
   if (!d.paired) {
     rows.push({ name: `${pair}__paired.csv`, order: 7, off: true, what: <>Every matched row, {NA} beside {NB} - written when asked for; <em>slower than the comparison was</em> on a wide pair</>,
                 action: <Button size="sm" className="rd-write" disabled={!!busy} onClick={() => act.mutate("paired")}>{busy === "paired" ? "Writing the paired rows…" : "Write the paired rows"}</Button> });
+  }
+  if (!listed.some((x) => suffix(x.name) === "results.xlsx")) {
+    rows.push({ name: `${pair}__results.xlsx`, order: 6.8, off: true, what: <>{XLSX_WHAT}{xlsxFailed && <span className="rd-err" role="alert"> - {xlsxFailed}</span>}</>,
+                action: xlsx.running ? <RunDisc entry={xlsx.running} />
+                  : <Button size="sm" className="rd-write" disabled={xlsx.busy} onClick={writeXlsx}>Write the Excel workbook</Button> });
   }
   if (!listed.some((x) => suffix(x.name) === "profile.csv")) {
     rows.push({ name: `${pair}__profile.csv`, order: 10, off: true, fact: "not in this run",

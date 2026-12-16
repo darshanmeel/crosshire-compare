@@ -15,7 +15,7 @@ from .theme import APP_NAME, CELL_BUDGET, FONTS, esc, tokens_css
 from .values import ColSpec
 
 # the section anchors, in page order; a section that is not emitted leaves its id unused
-IDS = ["setup", "counts", "columns", "by-key", "rows", "only-a", "only-b", "one-sided"]
+IDS = ["setup", "counts", "columns", "by-key", "rows", "only-a", "only-b", "dups", "one-sided"]
 OP_WORDS = {"eq": "=", "ne": "!=", "gt": ">", "ge": ">=", "lt": "<", "le": "<=", "in": "in", "not_in": "not in",
             "between": "between", "like": "like", "is_null": "is null", "not_null": "is not null"}
 
@@ -274,6 +274,13 @@ def _values_row(cfg: dict) -> str:
             f"<b>tolerance {tol}</b>" if tol else f"tolerance {tol}",
             "null tokens: " + (esc(", ".join(str(t) for t in tokens)) or "none"),
             "null = null" if cfg.get("nulls_equal", True) else "<b>null vs null differs</b>"]
+    own = [f"{esc(sp['canon'])} ± " + " or ".join(
+               ([f"{sp['tolerance']:g}"] if sp.get("tolerance") is not None else [])
+               + ([f"{sp['rel_tolerance'] * 100:g} %"] if sp.get("rel_tolerance") is not None else []))
+           for sp in cfg.get("specs") or []
+           if sp.get("kind") == "number" and (sp.get("tolerance") is not None or sp.get("rel_tolerance") is not None)]
+    if own:
+        bits.append("<b>" + " · ".join(own) + "</b>")
     return " · ".join(bits)
 
 
@@ -350,6 +357,7 @@ def build_report(run: dict, A: Side, B: Side, name_a: str, name_b: str, limit: i
                + (f"<b>{res.diff_rows:,}</b> rows ({pct}%) differ in <b>{res.cell_diffs:,}</b> cells"
                   if res.diff_rows else "<b>no differences</b> on the matched rows")
                + f" · <b>{res.only_left:,}</b> only in {esc(name_a)} · <b>{res.only_right:,}</b> only in {esc(name_b)}"
+               + (f" · <b>{res.dup_left + res.dup_right:,}</b> duplicate-key rows" if res.dup_left + res.dup_right else "")
                + "".join(f" · <b>{n:,}</b> row{'s' if n != 1 else ''} set aside in {esc(nm)}"
                          for n, nm in ((res.set_aside_left, name_a), (res.set_aside_right, name_b)) if n))
 
@@ -361,6 +369,8 @@ def build_report(run: dict, A: Side, B: Side, name_a: str, name_b: str, limit: i
         have.add("only-a")
     if res.only_right and run["files"].get(f"{cfg['name']}__right_only.csv"):
         have.add("only-b")
+    if res.dup_left + res.dup_right:
+        have.add("dups")
     sided = one_sided_summary(run, name_a, name_b)
     if len(sided):
         have.add("one-sided")
@@ -442,6 +452,8 @@ def build_report(run: dict, A: Side, B: Side, name_a: str, name_b: str, limit: i
   <div class="m"><div class="k">Only in {esc(name_a)}</div><div class="v {'bad' if res.only_left else ''}">{res.only_left:,}</div></div>
   <div class="m"><div class="k">Only in {esc(name_b)}</div><div class="v {'bad' if res.only_right else ''}">{res.only_right:,}</div></div>
   <div class="m"><div class="k">Rows that differ</div><div class="v {'bad' if res.diff_rows else 'ok'}">{res.diff_rows:,}</div></div>
+  <div class="m"><div class="k">Duplicate key rows {esc(name_a)}</div><div class="v {'bad' if res.dup_left else ''}">{res.dup_left:,}</div></div>
+  <div class="m"><div class="k">Duplicate key rows {esc(name_b)}</div><div class="v {'bad' if res.dup_right else ''}">{res.dup_right:,}</div></div>
   {after_filter}
 </div>
 <div class="note {esc(v.tone)}"><div class="note-t">Result</div><p>{verdict}</p></div>{dup_note}</div></section>
@@ -481,6 +493,19 @@ def build_report(run: dict, A: Side, B: Side, name_a: str, name_b: str, limit: i
 {_profile_grid(bucket_profile(run, keys, cols, bucket, only=_with_own(run, bucket, _profile_shown(keys, cols, res), keys, cols)), keys, own={c: name for c in bucket_columns(run, bucket)})}
 <h3 class="sec-sub" style="margin-top:20px">The rows</h3>
 <div class="{"side-a" if tag == "left_only" else "side-b"}">{_table(frame)}</div></div></section>""")
+
+    if "dups" in present:
+        blocks = []
+        for tag, name, total in (("left", name_a, res.dup_left), ("right", name_b, res.dup_right)):
+            path = run["files"].get(f"{cfg['name']}__{tag}_duplicates.csv")
+            if not total or path is None:
+                continue
+            frame = pd.read_csv(str(path), nrows=cap, dtype=str, keep_default_na=False, na_values=[""])
+            blocks.append(f"""<h3 class="sec-sub" style="margin-top:20px">{esc(name)} · {min(total, cap):,} of {total:,} rows</h3>
+<div class="{"side-a" if tag == "left" else "side-b"}">{_table(frame)}</div>""")
+        parts.append(f"""<section class="sec" id="dups"><div class="sec-head"><div class="sec-num">{sec()}</div><div><h2 class="sec-h">Duplicate key <em>rows.</em></h2>
+<div class="sec-sub">the key value is on the other side too, but repeats more often on this side - so these rows found no partner · capped at {limit:,} rows or {CELL_BUDGET:,} cells</div></div></div>
+<div class="body">{"".join(blocks)}</div></section>""")
 
     if "one-sided" in present:
         cut = [f"{len(cfg.get(k) or []) - MAX_ONE_SIDED:,} more in {esc(n)} not measured"

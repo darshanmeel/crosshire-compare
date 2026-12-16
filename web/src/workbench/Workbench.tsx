@@ -12,6 +12,7 @@ import { AutoPanel } from "./AutoPanel";
 import { Disclosure } from "./Disclosure";
 import { RowsDisclosure } from "./RowsDisclosure";
 import { RunSettingsDisclosure } from "./RunSettingsDisclosure";
+import { ValuesDisclosure } from "./ValuesDisclosure";
 import "./workbench.css";
 
 function SourcesDisclosure({ meta }: { meta: Meta }) {
@@ -30,6 +31,7 @@ export function Workbench({ meta }: { meta: Meta }) {
       <aside className="wb-side" aria-label="Setup">
         <SourcesDisclosure meta={meta} />
         <RowsDisclosure />
+        <ValuesDisclosure />
         <RunSettingsDisclosure />
       </aside>
       <div id="wb-main" className="wb-main">

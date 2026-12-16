@@ -96,6 +96,25 @@ STEPS = {
 PARAM_LABELS = {"n": "N", "m": "M", "a": "find", "b": "replace with", "c": "pad character",
                 "s": "separator", "fmt": "format - blank tries the usual spellings",
                 "expr": "expression, x = the value", "v": "value"}
+# the step picker's groups; an op not named here shows under "Other"
+STEP_GROUPS = {
+    "Clean": ("trim", "upper", "lower", "remove spaces", "collapse repeated spaces", "strip leading zeros",
+              "digits only", "letters and digits only", "remove thousands separators"),
+    "Cut & split": ("left N characters", "right N characters", "characters from N, M long",
+                    "part N split by S", "length"),
+    "Replace": ("replace text", "regex replace", "pad left to N with C"),
+    "Convert": ("to number", "to timestamp", "to date", "to boolean"),
+    "Fill": ("if empty, use",),
+    "Custom": ("custom expression",),
+}
+
+
+def step_groups() -> dict[str, str]:
+    """Each op's group in the step picker."""
+    of = {op: g for g, ops in STEP_GROUPS.items() for op in ops}
+    return {op: of.get(op, "Other") for op in STEPS}
+
+
 NUMERIC_PARAMS = {"n", "m"}
 TEXT_PARAMS = {"a", "b", "c", "s", "v"}     # quoted into the SQL as typed, spaces included
 NEEDED_TEXT = {"a", "c", "s", "v"}          # blank: find does nothing, pad fails, split gives one character
@@ -134,8 +153,9 @@ class ColSpec:
     kind: str = "text"
     a_steps: list = field(default_factory=list)
     b_steps: list = field(default_factory=list)
-    tolerance: float = 0.0
+    tolerance: float | None = None       # this pair's absolute tolerance; None follows the global one
     case: str = ""
+    rel_tolerance: float | None = None   # this pair's relative tolerance, a fraction (0.0001 = 0.01 %)
 
     def src(self, which: str) -> str:
         return self.a_src if which == "A" else self.b_src
@@ -581,6 +601,37 @@ def try_steps(side: Side, eff: str, steps: list, kind: str, opts: ReadOptions,
                         "Compared as": df["value"].map(label)})
     if kind != "text":
         out["Converts"] = df["ok"].map(lambda v: "yes" if v else "no")
+    return out
+
+
+def top_values(A: Side, B: Side, spec: ColSpec, opts: ReadOptions, n: int = 10,
+               ignore_case: bool = False) -> dict:
+    """Each side's n most common values as compared - after its steps and the pair's Type - and
+    whether the other side has them. One GROUP BY a side, then joins on the two small results.
+
+    Raises duckdb.Error with DuckDB's own message when a step is wrong.
+    """
+    fold = spec.kind == "text" and (spec.case_rule() if spec.case_rule() is not None else ignore_case)
+    key = (lambda c: f"lower({c})") if fold else (lambda c: c)    # what a match is on
+    con = scratch()
+    for side, which in ((A, "A"), (B, "B")):
+        value = column_exprs(side, spec, which, opts)[1]
+        con.execute(f"CREATE TEMP TABLE g{which} AS SELECT {value} AS v, count(*) AS c "
+                    f"FROM {source_expr(side)} GROUP BY ALL")
+        con.execute(f"CREATE TEMP TABLE k{which} AS SELECT {key('v')} AS k, sum(c) AS c FROM g{which} "
+                    f"WHERE v IS NOT NULL GROUP BY ALL")
+    out = {}
+    for me, them in (("A", "B"), ("B", "A")):
+        rows, nulls, distinct, found = con.execute(
+            f"SELECT sum(c), coalesce(sum(c) FILTER (WHERE v IS NULL), 0), count(v), "
+            f"count(v) FILTER (WHERE {key('v')} IN (SELECT k FROM k{them})) FROM g{me}").fetchone()
+        top = con.execute(
+            f"SELECT g.v, g.c, o.c FROM g{me} g LEFT JOIN k{them} o ON o.k = {key('g.v')} "
+            f"WHERE g.v IS NOT NULL ORDER BY g.c DESC, g.v LIMIT {int(n)}").fetchall()
+        rows = int(rows or 0)
+        out[me] = {"rows": rows, "nulls": int(nulls), "distinct": int(distinct), "found": int(found),
+                   "top": [{"value": str(v), "count": int(c), "share": round(c / max(rows, 1) * 100, 2),
+                            "matched": o is not None, "other": int(o or 0)} for v, c, o in top]}
     return out
 
 

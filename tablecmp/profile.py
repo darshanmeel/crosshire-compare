@@ -132,7 +132,7 @@ def measure(side: Side, which: str, specs: list[ColSpec], opts: ReadOptions, say
 def profile_single(side: Side, specs: list[ColSpec], opts: ReadOptions, progress=None,
                    name: str = "", looks: dict[str, str] | None = None,
                    key_cols: int | None = None, top_keys: int = 3,
-                   key_sample: int = 0, shortlist: int = 10) -> dict:
+                   key_sample: int = 0, shortlist: int = 10, seconds: float | None = None) -> dict:
     """A table on its own - the Profiling page: the statistics and frequencies as `measure`
     takes them, then the candidate keys and what stands out (duplicates, dependencies,
     correlations, outliers, patterns, the raw-text checks), all on one read of the table.
@@ -141,7 +141,7 @@ def profile_single(side: Side, specs: list[ColSpec], opts: ReadOptions, progress
     the notes to say what was read as what. The key search grows combinations up to
     `key_cols` columns (MAX_KEY_COLS when None) and lists the best `top_keys`; with
     `key_sample` it runs on a random sample of that many rows and checks the best `shortlist`
-    on every row (0: level by level on every row). Nothing returned holds the connection - the
+    on every row (0: level by level on every row), within `seconds` (None: no limit). Nothing returned holds the connection - the
     dict lives in session state, so it is DataFrames, lists, strings and ints only."""
     from .keys import MAX_KEY_COLS, suggest_keys_single    # local: keys and observe import profile
     from .observe import decided_pairs, dependency_matrix, facts_of, observe
@@ -163,7 +163,7 @@ def profile_single(side: Side, specs: list[ColSpec], opts: ReadOptions, progress
     keys = suggest_keys_single(side, specs, name or who, opts, say, con=con, view="prof", stats=stats,
                                max_cols=key_cols, want=top_keys,
                                key_sample=key_sample, shortlist=shortlist,
-                               decided=decided_pairs(matrix[0]))
+                               decided=decided_pairs(matrix[0]), seconds=seconds)
     say("What stands out…")
     out = {"stats": stats, "freq": freq, "specs": [asdict(s) for s in specs], "keys": keys,
            "key_cols": key_cols, "top_keys": top_keys,

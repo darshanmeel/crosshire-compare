@@ -7,6 +7,7 @@ export type Summary = {
   counts: Metric[]; filter_note: string; unmatched: { lead: string; lines: string[] } | null; column_counts: Metric[];
   overall: Metric[] | null; overall_caption: string; hash_caption: string; ledger: Frame;
   buckets: { id: string; label: string }[]; default_bucket: string; sided_tip: string;
+  distinct_keys?: number | null;        // distinct key values over both sides (key mode); counts[6] / [7] = duplicate key rows A / B
 };
 /** GET /api/results/{run}/buckets/{bucket} - the columns a bucket counts; their values come from /values with `subset`. */
 export type BucketBody = {
@@ -48,7 +49,7 @@ export type OneSided = {
 export function countsOf(s: Summary) {
   const v = (i: number) => (typeof s.counts[i]?.value === "number" ? (s.counts[i].value as number) : 0);
   const matched = v(2), diff = v(5);
-  return { rowsA: v(0), rowsB: v(1), matched, onlyA: v(3), onlyB: v(4), diff, full: matched - diff };
+  return { rowsA: v(0), rowsB: v(1), matched, onlyA: v(3), onlyB: v(4), diff, full: matched - diff, dupA: v(6), dupB: v(7) };
 }
 
 /** The ledger as records: one per column of either file. */

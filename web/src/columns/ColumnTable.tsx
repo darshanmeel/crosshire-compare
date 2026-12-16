@@ -7,13 +7,14 @@ import type { Editable, PossibleTypes, Row, SetupReady } from "../setup/api";
 import { setView } from "../shell/view";
 import { Icon } from "../ui/icons";
 import { CommitInput, LinkButton, Seg } from "../ui/kit";
+import { InlineTransform } from "../values/InlineTransform";
 import { caseText, isText, originOf, paired, roleOf, specIndex, stepsLine, type Role } from "./pairing";
 import { couldBeWays, DECISION_TITLE, needsDecision } from "./tableView";
 
 /** Past this many rows only the rows in sight are drawn - a pair of wide files has hundreds. */
 export const VIRTUAL_FROM = 200;
 const ROW_PX = 47;           // 46 px row + its border
-const COLS = 9;
+const COLS = 8;
 
 const HELP = {
   role: "Key: what identifies a row. Compare: check its values. Skip: leave it out - a column one side alone has is always skipped.",
@@ -44,6 +45,7 @@ function ColumnPick({ side, row, i, s, busy, edit }: { side: "A" | "B"; row: Row
 
 function Detail({ row, i, s, busy, edit }: { row: Row; i: number; s: SetupReady; busy: boolean; edit: Edit }) {
   const [NA, NB] = s.names;
+  const o = originOf(row, s.names);
   const side = (k: "A" | "B", name: string) => row[`${k} column`] && (
     <div className="cols-sniff">
       <span className="lbl">{name}</span>
@@ -62,6 +64,7 @@ function Detail({ row, i, s, busy, edit }: { row: Row; i: number; s: SetupReady;
           </label>
           {side("A", NA)}
           {side("B", NB)}
+          {o.text && <div className="cols-sniff"><span className="lbl">Matched by</span><span className={o.tone || "dim"} title={o.title}>{o.text}</span></div>}
         </div>
       </td>
     </tr>
@@ -119,15 +122,16 @@ function CouldBe({ row, i, si, ways, busy, edit, typeRef }: {
   );
 }
 
-function PairRow({ row, i, s, busy, edit, setRole, open, toggle, ways, byAuto }: {
+function PairRow({ row, i, s, busy, edit, setRole, open, toggle, ways, byAuto, editing, onEdit }: {
   row: Row; i: number; s: SetupReady; busy: boolean; edit: Edit; setRole: (i: number, r: Role) => void; open: boolean; toggle: () => void;
-  ways: PossibleTypes | undefined; byAuto: boolean;
+  ways: PossibleTypes | undefined; byAuto: boolean; editing: boolean; onEdit: () => void;
 }) {
   const typeRef = useRef<HTMLSelectElement>(null);
   const why = needsDecision(row, ways);
   const both = paired(row);
-  const o = originOf(row, s.names);
   const si = specIndex(s, row);
+  const sp = si >= 0 ? s.specs[si] : undefined;
+  const tol = sp?.kind === "number" ? [sp.tolerance != null ? `± ${sp.tolerance}` : "", sp.rel_tolerance != null ? `± ${+(sp.rel_tolerance * 100).toPrecision(12)} %` : ""].filter(Boolean).join(" · ") : "";
   const steps = stepsLine(s.specs[si]);            // as the engine says them: the tooltip and the name
   const words = stepsLine(s.specs[si], true);      // in plain words: what the cell shows
   const role = roleOf(row);
@@ -149,14 +153,15 @@ function PairRow({ row, i, s, busy, edit, setRole, open, toggle, ways, byAuto }:
         </select>
         {byAuto && <Icon name="sparkle" size="sm" label="Set by Auto" className="icon sm cols-auto" />}
         <CouldBe row={row} i={i} si={si} ways={ways} busy={busy} edit={edit} typeRef={typeRef} />
+        {tol && <span className="chip cols-tol" title="Tolerance on this pair">{tol}</span>}
       </td>
       <td className="cols-steps" data-label="Transform">
         {both && si >= 0 && (steps
-          ? <button type="button" className="cols-steps-link" title={steps} onClick={() => setView({ view: "values", pair: si })}
-                    aria-label={`Steps for ${row["Common name"]}: ${steps}`}>{words}</button>
-          : <LinkButton className="cols-add" onClick={() => setView({ view: "values", pair: si })} aria-label={`Add a step to ${row["Common name"]}`}>+ Add</LinkButton>)}
+          ? <button type="button" className="cols-steps-link" title={steps} onClick={onEdit} data-tx={row["Common name"]}
+                    aria-expanded={editing} aria-label={`Steps for ${row["Common name"]}: ${steps}`}>{words}</button>
+          : <LinkButton className="cols-add" onClick={onEdit} data-tx={row["Common name"]} aria-expanded={editing}
+                        aria-label={`Add a step to ${row["Common name"]}`}>+ Add</LinkButton>)}
       </td>
-      <td className={o.tone ? `cols-origin ${o.tone}` : "cols-origin dim"} title={o.title} data-label="Matched by">{o.text}</td>
       <td className="dim" data-label="Case">
         {both && isText(row)
           ? <select className={row.Case ? "sel case set" : "sel case"} aria-label={`Case, row ${i + 1}`} value={row.Case} disabled={busy}
@@ -187,6 +192,13 @@ export function ColumnTable({ s, busy, edit, setRole, order, byName, ways, autoT
   const [NA, NB] = s.names;
   const box = useRef<HTMLDivElement>(null);
   const [open, setOpen] = useState<Set<string>>(new Set());
+  const [editing, setEditing] = useState<string | null>(null);      // the pair whose steps are open under its row
+  /** Close the steps panel and give the focus back to its row's Transform button (it may be a new one). */
+  const done = () => {
+    const was = editing;
+    setEditing(null);
+    setTimeout(() => [...(box.current?.querySelectorAll<HTMLElement>("[data-tx]") ?? [])].find((b) => b.dataset.tx === was)?.focus());
+  };
   const [margin, setMargin] = useState(0);
   const keyOf = (r: Row) => `${r["A column"]}\u0000${r["B column"]}`;
   const virtual = order.length >= VIRTUAL_FROM;
@@ -213,8 +225,7 @@ export function ColumnTable({ s, busy, edit, setRole, order, byName, ways, autoT
           <th className="w-swap"><span className="sr-only">pairs with</span></th>
           <th className="w-col"><span className="sw b" />{NB} column</th>
           <th className="w-type" title={HELP.type}>Read as</th>
-          <th title={HELP.steps}>Transform</th>
-          <th className="w-origin" title={HELP.matched}>Matched by</th>
+          <th className="w-steps" title={HELP.steps}>Transform</th>
           <th className="w-case" title={HELP.case}>Case</th>
           <th className="w-more"><span className="sr-only">More</span></th>
         </tr></thead>
@@ -226,10 +237,15 @@ export function ColumnTable({ s, busy, edit, setRole, order, byName, ways, autoT
           const isOpen = open.has(k);
           const toggle = () => setOpen((o) => { const x = new Set(o); if (x.has(k)) x.delete(k); else x.add(k); return x; });
           const byAuto = autoTypes.has(row["Common name"]) || autoTypes.has(row["A column"]) || autoTypes.has(row["B column"]);
+          const canon = row["Common name"], si = specIndex(s, row);
           return (
             <tbody key={k + i} data-index={n} ref={virtual ? v.measureElement : undefined}>
-              <PairRow row={row} i={i} s={s} busy={busy} edit={edit} setRole={setRole} open={isOpen} toggle={toggle} ways={ways} byAuto={byAuto} />
+              <PairRow row={row} i={i} s={s} busy={busy} edit={edit} setRole={setRole} open={isOpen} toggle={toggle} ways={ways} byAuto={byAuto}
+                       editing={editing === canon} onEdit={() => (editing === canon ? done() : setEditing(canon))} />
               {isOpen && <Detail row={row} i={i} s={s} busy={busy} edit={edit} />}
+              {editing === canon && si >= 0 && (
+                <tr className="cols-tx"><td colSpan={COLS}><InlineTransform s={s} pair={si} onClose={done} /></td></tr>
+              )}
             </tbody>
           );
         })}

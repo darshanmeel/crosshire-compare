@@ -1,6 +1,7 @@
 # tests/test_setup.py
 """The column table, the setup card and the steps, with no page attached - what the Streamlit
 page and the React server both call."""
+import dataclasses
 from pathlib import Path
 
 import pytest
@@ -35,7 +36,9 @@ def test_the_table_and_what_it_amounts_to(pair):
     assert s.canon == ["emp_id", "last_name", "salary", "hire_date", "active"]
     assert s.keys == [] and s.compare == s.canon
     assert (s.only_a, s.only_b) == (["first_name", "department"], ["Dept", "CostCenter"])
-    assert su.seed_key(A, B) == ("hr_employees.csv", tuple(A.columns), "payroll_employees.csv", tuple(B.columns))
+    assert su.seed_key(A, B) == (tuple(A.columns), tuple(B.columns))
+    renamed = dataclasses.replace(A, label="hr_employees_day2.csv", name="day 2")
+    assert su.seed_key(renamed, B) == su.seed_key(A, B)                  # file names never count
 
 
 def test_one_cell_changed_and_the_table_made_whole(pair):

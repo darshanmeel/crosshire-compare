@@ -13,7 +13,7 @@ from fastapi.responses import Response
 from pydantic import BaseModel, Field
 
 from .. import profiling
-from ..keys import any_null, combo
+from ..keys import any_null, combo, search_seconds
 from ..loading import DEFAULT_NAMES
 from ..outputs import default_save_folder, run_id
 from ..sql import ident, lit
@@ -39,6 +39,7 @@ class RunIn(NameIn):
     key_cols: int = Field(profiling.KEY_COLS, ge=1, le=6)      # combinations up to this many columns
     top_keys: int = Field(profiling.TOP_KEYS, ge=1, le=20)     # candidates listed
     shortlist: int = Field(profiling.SHORTLIST, ge=1, le=50)   # checked on every row
+    seconds: int | None = Field(None, ge=5, le=1800)          # the key search's limit; None: the workspace's
 
 
 class SaveIn(NameIn):
@@ -135,8 +136,9 @@ def run_profile(body: RunIn, ws: Workspace = Depends(workspace)) -> dict:
             raise ValueError("Load a table in the sidebar first.")
         opts = sw.opts(ws)
         key = profiling.profile_key(P, opts)
+        seconds = body.seconds or search_seconds(sw.settings(ws))
         found = profiling.make_profile(P, name, opts, ctx.say, body.key_cols, body.top_keys,
-                                       shortlist=body.shortlist)
+                                       shortlist=body.shortlist, seconds=seconds)
         ws.data[HELD] = (key, found, run_id())
         profile_held.warm(ws, found, ctx.say)     # each column's page worked out now, drawn at once later
         ctx.label = profiling.ready_label(found)

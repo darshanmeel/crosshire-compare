@@ -6,9 +6,9 @@
 import { useId } from "react";
 import { useSetup } from "../setup/api";
 import { gib, useEngine } from "../shell/EngineLimits";
-import { openRunSettings } from "../shell/view";
+import { openRunSettings, setView } from "../shell/view";
 import { NoteLine } from "../sources/NoteLine";
-import { Button, Callout, ErrorNote, LinkButton, plural } from "../ui/kit";
+import { Button, Callout, ErrorNote, LinkButton, Pill, plural } from "../ui/kit";
 import { marks } from "../ui/marks";
 import { useRunCompare, useRunError } from "./actions";
 import { isSpaceError, TICK_COMPARE } from "./types";
@@ -16,6 +16,9 @@ import { useCompareNow } from "./useCompare";
 import "./running.css";
 
 export const NOTHING_PAIRED = "Nothing is paired yet - pick a counterpart for at least one column in the table.";   // = comparing.NOTHING_PAIRED
+
+export const NO_KEY_HASH = "No key - rows are matched by hashing every compared column, so a row that differs in any column shows as one-sided on both sides.";
+export const NO_KEY_POSITION = "No key - rows are paired by position, so an inserted or missing row shifts every row after it.";
 
 const folderOf = (path: string) => path.split(/[\\/]/).filter(Boolean).at(-1) ?? path;
 
@@ -36,11 +39,17 @@ export function CompareBar() {
   if (!st || st.gate === "load") return refused && <div className="compare-bar">{refused}</div>;
 
   const why = st.gate === "pair" ? NOTHING_PAIRED : st.gate === "tick" ? TICK_COMPARE : "";
+  const building = st.gate === "build";
+  const noKey = !why && !building && !!setup?.ready && setup.specs.length > 0 && !setup.keys.length;
   const line: string[] = [];
   if (setup?.ready) {
+    const v = setup.settings;
+    if (noKey) line.push(v.nokey_mode === "position" ? NO_KEY_POSITION : NO_KEY_HASH);
     line.push(plural(setup.compare.length, "column", "columns"));
-    line.push(setup.keys.length ? `key ${setup.keys.join(" + ")}`
-      : setup.settings.nokey_mode === "position" ? "no key - rows paired by position" : "no key - rows paired by hash");
+    if (setup.keys.length) line.push(`key ${setup.keys.join(" + ")}`);
+    line.push(`tolerance ${v.tolerance}`, `case ${v.ignore_case ? "ignore" : "exact"}`, `trim ${v.trim ? "on" : "off"}`);
+    const own = setup.specs.filter((sp) => sp.tolerance != null || sp.rel_tolerance != null).length;
+    if (own) line.push(`${plural(own, "column", "columns")} with their own tolerance`);
   }
   if (engine?.memory) line.push(`DuckDB ${engine.memory}`, `spill ${engine.disk}`);
   const folder = engine?.work_dir
@@ -50,13 +59,20 @@ export function CompareBar() {
   return (
     <div className="compare-bar">
       <div className="actions">
+        {!st.busy && noKey && (
+          <Button variant="primary" size="lg" icon="key" onClick={() => setView({ view: "setup", anchor: "rows-key" })}>
+            Pick a key before comparing
+          </Button>
+        )}
         {!st.busy && (     /* while a run is busy the rail's Comparing… is the one busy button */
-          <Button variant="primary" size="lg" iconAfter="arrow" disabled={!!why || go.isPending}
+          <Button variant={noKey ? undefined : "primary"} size="lg" iconAfter="arrow" disabled={!!why || building || go.isPending}
                   aria-describedby={why ? whyId : undefined} onClick={() => go.mutate()}>
             {`Compare ${st.names[0]} against ${st.names[1]}`}
           </Button>
         )}
-        {why
+        {building
+          ? <Pill tone="run">Pairing the columns…</Pill>
+          : why
           ? <span className="why" id={whyId}>{marks(why)}</span>
           : <span className="help">{line.join(" · ")}{folder && <>{line.length ? " · " : ""}{folder}</>}</span>}
         <span className="grow" />

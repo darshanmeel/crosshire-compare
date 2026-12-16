@@ -14,7 +14,9 @@ def test_the_summary_opens_with_the_key(c):
     assert s["mode"] == "key" and s["keys"] == [key]
     assert s["key_line"] == f"Rows are matched on **{key}** - **{matched:,}** rows matched"
     assert [m["label"] for m in s["counts"]] == ["Rows Left", "Rows Right", "Matched on key", "Only in Left",
-                                                 "Only in Right", "Rows that differ"]
+                                                 "Only in Right", "Rows that differ",
+                                                 "Duplicate key rows Left", "Duplicate key rows Right"]
+    assert s["counts"][6]["value"] == s["counts"][7]["value"] == 0 and s["distinct_keys"] == sum(s["counts"][i]["value"] for i in (2, 3, 4))
     assert s["counts"][2]["value"] == matched and s["counts"][5]["value"] == diff
     assert s["counts"][5]["help"] == "Matched rows where at least one compared column differs"
     assert [m["label"] for m in s["column_counts"]] == ["Key", "Compared", "Not compared", "Only in Left",
@@ -96,3 +98,24 @@ def test_an_old_or_swept_run_is_said_in_a_sentence(c):
     shutil.rmtree(ws_of(c).data["result"]["folder"])
     r = c.get(f"/api/results/{run['id']}/near-match")
     assert r.status_code == 410 and r.json()["detail"].startswith("The files of this run are gone")
+
+
+def test_results_reads_do_not_wait_on_the_workspace_lock_and_a_closed_run_is_replaced(c):
+    """A job holds the workspace's lock for as long as it runs; the run on the page is read under its
+    own lock instead - Summary under none - and a read that finds the run closed says it was replaced."""
+    import threading
+    from tablecmp.comparing import close_run
+    run = auto_run(c)["run"]
+    ws, got = ws_of(c), {}
+    base = f"/api/results/{run['id']}"
+
+    def read() -> None:
+        got["summary"] = c.get(f"{base}/summary").status_code
+        got["rows"] = c.get(f"{base}/diff-rows").status_code
+    with ws.lock:                                   # as a running Profile or key search would
+        t = threading.Thread(target=read)
+        t.start()
+        t.join(30)
+    assert got == {"summary": 200, "rows": 200}
+    close_run(ws.data["result"])                   # what a new side or a newer run does
+    assert c.get(f"{base}/diff-rows").status_code == 404

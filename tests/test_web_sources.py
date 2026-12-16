@@ -169,10 +169,11 @@ def test_what_is_said_under_the_loaded_side(c, tmp_path):
 def test_a_new_side_drops_what_was_worked_out_from_the_old(c):
     load(c)
     ws = ws_of(c)
-    ws.data.update(cmap="x", result={"run_id": "y"}, profile_P="z")
+    ws.data.update(cmap="x", result={"run_id": "y"}, profile_P="z", auto_summary={})
     old_snap = panel(ws, "A").side.cache_path
     load(c, where="department = 'Finance'")
-    assert "cmap" not in ws.data and "result" not in ws.data and ws.data["profile_P"] == "z"
+    assert "result" not in ws.data and "auto_summary" not in ws.data and ws.data["profile_P"] == "z"
+    assert ws.data["cmap"] == "x" and ws.data["carry_from"] == {"A": "hr_employees.csv"}    # setupws.table carries it
     assert old_snap and not Path(old_snap).exists()
     load(c, "P")
     assert "profile_P" not in ws.data

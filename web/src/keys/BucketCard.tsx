@@ -1,7 +1,7 @@
 // web/src/keys/BucketCard.tsx - "Profile by bucket" (SPEC §06): a tick and a column. The buckets are
 // the run's own groups of rows (keys matched, matched and same, matched but different, only in either side); the
 // Summary's Profile by bucket lists the top values of the key columns in each, and the column picked
-// here is counted in every bucket too - the results' kept picks `bucket_cols_<bucket>` it reads.
+// here is counted in every bucket too - the results' kept picks `bucket_pick_<bucket>` the Profile by bucket tab reads.
 import { useId } from "react";
 import { useSetup } from "../setup/api";
 import { usePick } from "../results/pickStore";
@@ -15,11 +15,13 @@ const NO_COLS: string[] = [];        // a stable empty pick
  *  into each bucket's kept columns - adding it, and taking out the one it replaces. */
 export function useBucketColumn(): [string, (col: string) => void] {
   const [held, setHeld] = usePick<string>(PICK, "");
-  const lists = BUCKET_IDS.map((b) => usePick<string[]>(`bucket_cols_${b}`, NO_COLS));   // fixed count: hooks stay in order
+  // null on the tab means "its default column"; emptied again, a bucket goes back to that default
+  const lists = BUCKET_IDS.map((b) => usePick<string[] | null>(`bucket_pick_${b}`, null));   // fixed count: hooks stay in order
   const put = (col: string) => {
     lists.forEach(([cols, setCols]) => {
-      const kept = cols.filter((c) => c !== held);
-      setCols(col && !kept.includes(col) ? [...kept, col] : kept);
+      const kept = (cols ?? NO_COLS).filter((c) => c !== held);
+      const next = col && !kept.includes(col) ? [...kept, col] : kept;
+      setCols(next.length ? next : null);
     });
     setHeld(col);
   };
@@ -50,7 +52,7 @@ export function BucketCard() {
           ? <>its top values in matched, differing and one-sided rows · the column is compared as usual, too</>
           : <>off - the buckets list the key columns' top values</>}</span>
       </div>
-      <span className="caption">Which rows match worst, and what they hold: <strong>Summary → Profile by bucket</strong>.</span>
+      <span className="caption">Which rows match worst, and what they hold: the <strong>Profile by bucket</strong> tab.</span>
     </div>
   );
 }

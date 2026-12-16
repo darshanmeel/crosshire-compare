@@ -36,6 +36,7 @@ export function useRunProfile(name: string) {
   const [starting, setStarting] = useState(false);          // the POST is in flight: no second click
   const { follow, busy, running } = useJobOfKind("Profile", "Profiling", "", (e) => {
     if (e.state === "error") setFailed(`Profile failed: ${e.lines[e.lines.length - 1] ?? ""}`);
+    if (e.state === "stopped") setFailed("Profile stopped - nothing was kept.");
     qc.invalidateQueries({ queryKey: ["profiling"] });
   });
   async function go() {

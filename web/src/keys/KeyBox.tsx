@@ -14,6 +14,7 @@ import { Tips } from "../ui/Tips";
 import { errorText, refreshSetup, SETUP_KEY, useSetup, type KeysView, type Said, type SetupView } from "../setup/api";
 import { FrameTable } from "../setup/FrameTable";
 import { useSources } from "../sources/useSources";
+import { KeyLimitField } from "./KeyLimitField";
 import "./keys.css";
 
 export const KEYS_KEY = ["setup-keys"];
@@ -191,6 +192,8 @@ export function KeyBox() {
     if (e.state === "error") setErr(e.lines.at(-1) ?? e.label);
     qc.invalidateQueries({ queryKey: KEYS_KEY });
   });
+  const found = running?.lines.length ?? 0;
+  useEffect(() => { if (busy) qc.invalidateQueries({ queryKey: KEYS_KEY }); }, [busy, found]);   // candidates as they are found
   if (!k) return q.error ? <ErrorNote>{errorText(q.error)}</ErrorNote> : null;
   const s = k.suggestions;
   const chosen = s ? [...new Set(picks.flatMap((i) => s.combos[i] ?? []))] : [];
@@ -208,6 +211,7 @@ export function KeyBox() {
                     title="Finds the column combinations that identify a row on both sides, a level at a time - every column, then every pair, then three, then four - counted on the first side and verified on the second, with Desbordante (HyUCC / PyroUCC) when it is installed. Minutes on a wide or big pair. Only runs when pressed.">
               Suggest keys
             </Button>
+            <KeyLimitField />
           </KeyChips>
         </div>
       </div>

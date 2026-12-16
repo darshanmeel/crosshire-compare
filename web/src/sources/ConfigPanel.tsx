@@ -95,10 +95,12 @@ export function ConfigPanel() {
   const [file, setFile] = useState<Picked | null>(null);
   const [err, setErr] = useState("");
   const [ran, setRan] = useState<"" | "done" | "error">("");
+  const [left, setLeft] = useState("");
+  const [right, setRight] = useState("");
   useConfigSync();
 
   const start = useMutation({
-    mutationFn: (b: { text?: string; path?: string }) => api.send<LogEntry>("POST", "/api/sources/config", b),
+    mutationFn: (b: { text?: string; path?: string; left?: string; right?: string }) => api.send<LogEntry>("POST", "/api/sources/config", b),
     onSuccess: (e) => { setErr(""); setRan(""); follow(e.id); qc.invalidateQueries({ queryKey: ["log"] }); },
     onError: (e) => setErr(errorText(e)),
   });
@@ -119,7 +121,9 @@ export function ConfigPanel() {
   };
   const ready = how === "upload" ? !!file && !file.error : !!path.trim();
   const working = busy || start.isPending;
-  const run = () => start.mutate(how === "upload" ? { text: file!.text } : { path: path.trim().replace(/^"|"$/g, "") });
+  const unq = (x: string) => x.trim().replace(/^"|"$/g, "");
+  const run = (other = {}) => start.mutate({ ...(how === "upload" ? { text: file!.text } : { path: unq(path) }), ...other });
+  const others = !!(left.trim() || right.trim());
   const sum = how === "upload" ? file?.sum : undefined;
   const cfgName = how === "upload" ? file?.filename ?? "config.json" : path.trim().replace(/^"|"$/g, "") || "config.json";
 
@@ -169,13 +173,24 @@ export function ConfigPanel() {
             <span className="cfg-sub">opens the files it names, brings back every setting, then compares</span>
           </div>
           <div className="row">
-            <Button variant="primary" icon="play" disabled={!ready || working} onClick={run}>{working ? "Loading the config…" : "Run this config"}</Button>
+            <Button variant="primary" icon="play" disabled={!ready || working} onClick={() => run()}>{working ? "Loading the config…" : "Run this config"}</Button>
             <Button onClick={() => setView({ view: "setup" })}>Open in the setup instead</Button>
           </div>
           {err && <ErrorNote role="alert">{err}</ErrorNote>}
           {!working && src?.config?.said.map((n, i) => <NoteLine key={i} note={n} />)}
           <div className="cfg-other">
-            <span className="lbl">Other files, same setup</span>
+            <span className="lbl">Run with other files</span>
+            {(["A", "B"] as const).map((t) => (
+              <div className="row" key={t}>
+                <label className="lbl w" htmlFor={`${id}-other-${t}`}>Other file for {t === "A" ? "Left" : "Right"}</label>
+                <input id={`${id}-other-${t}`} type="text" className="in mono grow" placeholder="the same layout, another day"
+                       value={t === "A" ? left : right} onChange={(e) => (t === "A" ? setLeft : setRight)(e.target.value)} />
+              </div>
+            ))}
+            <div className="row">
+              <Button disabled={!ready || !others || working} onClick={() => run({ left: unq(left), right: unq(right) })}>Run with these files</Button>
+            </div>
+            <span className="lbl">Other files, same setup, from a terminal</span>
             <Command text={`python -m tablecmp.run ${arg(cfgName)} --left <file A> --right <file B> --out results`} label="Command for other files" />
           </div>
         </section>

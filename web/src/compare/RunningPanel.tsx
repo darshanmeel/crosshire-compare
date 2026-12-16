@@ -1,11 +1,12 @@
 // web/src/compare/RunningPanel.tsx - SPEC §07: while a Compare, Auto or config job runs, the panel
 // at the top of the setup says what it is doing. Built only on what the job reports (its Log entry):
 // every line it has said so far is a done task, the newest one is the running task. The job does not
-// say how many steps it has, so there is no "of m" and the bar is indeterminate. The API has no
-// cancel, so there is no Cancel button.
+// say how many steps it has, so there is no "of m" and the bar is indeterminate. A job that can be
+// stopped has Stop beside the time.
 import { useEffect, useState } from "react";
 import type { LogEntry } from "../api/client";
 import { useLog } from "../shell/LogPanel";
+import { StopButton } from "../shell/RunDisc";
 import { Icon } from "../ui/icons";
 import { marks } from "../ui/marks";
 import { useCompareNow } from "./useCompare";
@@ -56,6 +57,7 @@ export function Running({ job, title = "Working it out…" }: { job: LogEntry; t
             {lines.length > 0 && <>step {lines.length} · </>}
             <span className="run-secs">{secs.toFixed(1)}s</span>
           </span>
+          <StopButton entry={job} />
         </div>
         <div className="progress indeterminate" aria-hidden="true"><i /></div>
         {lines.length > 0 && (

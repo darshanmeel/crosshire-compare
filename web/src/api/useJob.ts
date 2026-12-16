@@ -1,6 +1,6 @@
 // web/src/api/useJob.ts
 import { useEffect, useMemo, useRef, useState } from "react";
-import { useQuery, useQueryClient } from "@tanstack/react-query";
+import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { useLog } from "../shell/LogPanel";
 import { api, ApiError, errorText, type LogEntry } from "./client";
 
@@ -35,6 +35,19 @@ export function useJob(id: string | null, onEnd: (e: LogEntry) => void): LogEntr
     }
   }, [entry]);
   return entry;
+}
+
+/** Stop a running job (POST /api/jobs/{id}/stop): its entry says "stopping" until it ends "stopped" -
+ *  or "done", when it finished first. */
+export function useStopJob() {
+  const qc = useQueryClient();
+  return useMutation({
+    mutationFn: (id: string) => api.send<LogEntry>("POST", `/api/jobs/${id}/stop`),
+    onSettled: (_d, _e, id) => {
+      qc.invalidateQueries({ queryKey: ["log"] });
+      qc.invalidateQueries({ queryKey: ["job", id] });
+    },
+  });
 }
 
 /** The running job of one kind on one page: the one this mount started, or - after leaving the page

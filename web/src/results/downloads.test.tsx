@@ -218,3 +218,22 @@ test("a small file says KB, not 0.0 MB", async () => {
   const { size } = await import("./detailApi");
   expect([size(1_500), size(120), size(1_500_000)]).toEqual(["2 KB", "1 KB", "1.5 MB"]);
 });
+
+test("Write the Excel workbook starts the job, follows it and lists the workbook once written", async () => {
+  const calls: Call[] = [];
+  let now = FILES;
+  const job = { id: "x1", at: "10:00:00", kind: "Excel", label: "Writing the Excel workbook…", seconds: null, lines: [], page: "Compare" };
+  vi.stubGlobal("fetch", serve(calls, () => now, {
+    "/api/results/r1/xlsx": () => ({ ...job, state: "running", stoppable: true }),
+    "/api/jobs/x1": () => {
+      now = { ...now, files: [...now.files, { name: "X__results.xlsx", label: "Excel workbook", bytes: 90_000 }] };
+      return { ...job, state: "done", seconds: 0.4 };
+    },
+    "/api/log": () => ({ entries: [], last: {} }),
+  }));
+  mount(<DownloadsTab run={RUN} limit={1000} />);
+  await userEvent.click(await screen.findByRole("button", { name: "Write the Excel workbook" }));
+  expect(calls.find(([u]) => u === "/api/results/r1/xlsx")![1]!.method).toBe("POST");
+  expect(await screen.findByRole("link", { name: "X__results.xlsx" })).toHaveAttribute("href", "/api/results/r1/file/X__results.xlsx");
+  expect(screen.queryByRole("button", { name: "Write the Excel workbook" })).toBeNull();
+});

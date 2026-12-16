@@ -114,11 +114,14 @@ def test_the_names_the_page_sends(both):
     assert v["names"] == ["A · X", "B · X"]
 
 
-def test_a_new_side_builds_a_new_table(both):
+def test_a_side_loaded_again_keeps_the_table(both):
     v = cell(both, both.get("/api/setup").json(), 0, "Key", True).json()
-    assert v["keys"] == ["emp_id"]
-    load(both, "B", PR, "PR")                                        # loaded again: the table starts afresh
-    assert both.get("/api/setup").json()["keys"] == []
+    assert v["keys"] == ["emp_id"] and v["carried"] is None
+    load(both, "B", PR, "PR")                                        # loaded again: the setup carries over
+    v2 = both.get("/api/setup").json()
+    assert v2["keys"] == ["emp_id"] and v2["rev"] == v["rev"] and v2["carried"]["same"] is True
+    v3 = both.post("/api/setup/reset", headers=W).json()             # Reset still starts afresh
+    assert v3["keys"] == [] and v3["carried"] is None
 
 
 # ---- C1: a filter value never reaches SQL as text ----------------------------------------------

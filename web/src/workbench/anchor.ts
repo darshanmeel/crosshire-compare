@@ -41,7 +41,13 @@ export function useAnchor() {
     if (fold) setOpen(fold, true);
     const target = fold ? `#${fold}` : anchor === "rows-top" ? "#rows-page" : `#${anchor}`;
     whenThere(target, (el) => {
-      el.scrollIntoView?.({ behavior: smooth(), block: "start" });
+      // Inside the right area only that area scrolls: scrollIntoView would also scroll the window
+      // and push the step rail (files, key, rows) off the top.
+      const box = el.closest<HTMLElement>("#wb-main");
+      if (box) {
+        if (window.scrollY) window.scrollTo({ top: 0, behavior: smooth() });
+        box.scrollTo?.({ top: box.scrollTop + el.getBoundingClientRect().top - box.getBoundingClientRect().top, behavior: smooth() });
+      } else el.scrollIntoView?.({ behavior: smooth(), block: "start" });
       whenThere(FOCUS[anchor] ?? `#${anchor} :is(h2, h3)`, focusOn);
     });
   }, [view, anchor]);

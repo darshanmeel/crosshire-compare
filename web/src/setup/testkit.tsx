@@ -36,7 +36,7 @@ export function compareState(over: Partial<CompareState> = {}): CompareState {
   return {
     gate: "", names: ["HR", "PR"], filter_error: "", sig: "s1", stale: false, busy: false, said: [], run: null,
     strip: { cells: { Files: "", Columns: "", Key: "", Compare: "", Result: "" }, tones: {} },
-    settings: { display_rows: 1000, auto_rerun: false, out_fmt: "csv", auto_profile: false }, ...over,
+    settings: { display_rows: 1000, auto_rerun: false, out_fmt: "csv", auto_profile: false, simple: false }, ...over,
   };
 }
 
@@ -45,3 +45,23 @@ export const IDLE = {
   compare: { busy: false, run: null, said: [], stale: false },
   log: { entries: [] },
 };
+
+/** GET /api/setup/steps: a few steps, each in its group. */
+export function stepsMeta() {
+  return {
+    steps: { trim: [], "left N characters": ["n"], "replace text": ["a", "b"], "to date": ["fmt"], "custom expression": ["expr"] },
+    labels: { n: "N", a: "find", b: "replace with", fmt: "format - blank tries the usual spellings", expr: "expression, x = the value" },
+    numeric: ["m", "n"], presets: { "27/08/2026": "%d/%m/%Y" }, types: ["text", "number", "date", "timestamp", "boolean"],
+    groups: { trim: "Clean", "left N characters": "Cut & split", "replace text": "Replace", "to date": "Convert", "custom expression": "Custom" },
+  };
+}
+
+/** GET /api/setup/topvalues: HR's top values, one not in PR; PR's, all in HR. */
+export function topValues(n = 10) {
+  const side = (vals: [string, number, boolean][], rows: number, found: number) => ({
+    rows, nulls: 0, distinct: vals.length, found,
+    top: vals.slice(0, n).map(([value, count, matched]) => ({ value, count, share: +(count / rows * 100).toFixed(2), matched, other: matched ? count : 0 })),
+  });
+  return { error: "", n, A: side([["Okafor", 1200, true], ["Schmidt", 900, true], ["Dubois", 3, false]], 3000, 2),
+           B: side([["Okafor", 1190, true], ["Schmidt", 880, true]], 2985, 2) };
+}

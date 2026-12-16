@@ -94,3 +94,35 @@ table.grid td select, table.grid td input[type=text] { padding: .2rem .35rem; fo
   .vx-preview .tbl.cards td.match { position: absolute; top: 10px; right: 16px; }
   .vx-preview .tbl.cards td.match::before { display: none; }
 }
+.vx-tol { display: inline-flex; align-items: center; gap: 6px; flex-wrap: wrap; }
+.vx-tol input.short { width: 96px; text-align: right; font-variant-numeric: tabular-nums; }
+
+/* the step picker: a search, then the steps by group */
+.vx-picker { display: flex; flex-direction: column; gap: 8px; }
+.vx-find { display: inline-flex; align-items: center; gap: 6px; color: var(--fs-text3); }
+.vx-find input { height: 36px; width: min(320px, 100%); font-size: 13px; }
+.vx-ops { flex-direction: column; gap: 8px; }
+.vx-group { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; }
+.vx-group > .lbl { flex: 0 0 6.5rem; letter-spacing: .1em; }
+.vx-ops button { min-height: 36px; color: var(--fs-text); }
+.vx-ops button[aria-pressed="true"] { border-color: var(--fs-text); background: var(--fs-surface2); }
+.vx-ops button:disabled { opacity: .5; cursor: default; }
+
+/* the top values: A | B side by side, stacked on a phone */
+.vx-topgrid { display: grid; grid-template-columns: repeat(auto-fit, minmax(280px, 1fr)); gap: 12px 20px; padding: 0 14px 12px; }
+.vx-topside { min-width: 0; overflow-x: auto; }
+.vx-topsay { margin: 0 0 6px; font-size: 13px; color: var(--fs-text2); }
+.vx-topsay b { font-variant-numeric: tabular-nums; color: var(--fs-text); }
+.vx-preview .tbl.vx-toptbl { min-width: 0; width: 100%; }
+.vx-toptbl td, .vx-toptbl th { height: 32px; }
+.vx-toptbl .r { text-align: right; font-variant-numeric: tabular-nums; white-space: nowrap; }
+.vx-toptbl td.m { font-family: var(--font-mono); font-size: 12.5px; overflow-wrap: anywhere; }
+.vx-toptbl td.pos, .vx-toptbl td.neg { white-space: nowrap; }
+.vx-toptbl .sw { display: inline-block; width: 8px; height: 8px; border-radius: 2px; margin-right: 6px; }
+.vx-checkline { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 12px; }
+
+/* the panel opened under a pair's row in the column table */
+.vx-inline { margin: 4px 0 10px; text-align: left; white-space: normal; }
+.vx-inline:focus { outline: 2px solid var(--fs-accent); outline-offset: 2px; }
+.vx-inline .panel-body { display: flex; flex-direction: column; gap: 12px; }
+.vx-inline-foot { display: flex; align-items: center; gap: 8px; }

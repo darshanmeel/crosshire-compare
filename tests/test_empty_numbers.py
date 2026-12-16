@@ -118,7 +118,7 @@ def test_dashes_and_blanks_compare_equal_once_read_as_number(c, files):
     assert (run["result"].matched_rows, run["result"].diff_rows) == (6, 5)
     summary = json.loads(next(p for n, p in run["files"].items() if n.endswith("summary.json")).read_text("utf-8"))
     assert summary["settings"]["nulls_equal"] is False
-    report = next(p for n, p in run["files"].items() if n.endswith("__report.html")).read_text("utf-8")
+    report = c.get(f"/api/results/{run['run_id']}/report").text
     assert "null vs null differs" in report
     conf = json.loads(next(p for n, p in run["files"].items() if n.endswith("__config.json")).read_text("utf-8"))
     assert conf["settings"]["nulls_equal"] is False

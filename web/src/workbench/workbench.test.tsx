@@ -216,3 +216,35 @@ test("Change key, with the anchor mounted: the Rows fold opens and focus lands o
   await userEvent.click(await screen.findByRole("button", { name: "Change key" }));
   await waitFor(() => expect(screen.getByRole("button", { name: "Remove emp_id from the key" })).toHaveFocus());
 });
+
+test("How values are read is a fold of its own on the setup: its answer line, and Ignore case in values inside", async () => {
+  stubApi(ROUTES);
+  mount(<Workbench meta={META} />);
+  const side = await screen.findByRole("complementary", { name: "Setup" });
+  const fold = within(side).getByRole("button", { name: "How values are read" });
+  expect(fold).toHaveAttribute("aria-expanded", "false");
+  await waitFor(() => expect(fold).toHaveAccessibleDescription("tolerance 0 · case exact · trim on · empty is null on"));
+  await userEvent.click(fold);
+  expect(within(side).getByLabelText("Ignore case in values")).not.toBeChecked();
+  expect(within(side).getByLabelText("Numeric tolerance")).toHaveValue(0);
+});
+
+test("Auto's other candidates: each with its uniqueness per side and Use, which takes it as the key", async () => {
+  const calls = stubApi({ ...ROUTES, "/api/compare": () => withAuto({ candidates: [
+    { columns: ["emp_id"], unique_a: true, unique_b: true, distinct_a: 3000, distinct_b: 2985, duplicate_rows: 0 },
+    { columns: ["last_name", "salary"], unique_a: true, unique_b: false, distinct_a: 3000, distinct_b: 2980, duplicate_rows: 5 }] }),
+    "POST /api/setup/keys/use": () => KEYS });
+  mount(<AutoPanel />);
+  expect(await screen.findByText("Other keys found")).toBeInTheDocument();
+  expect(screen.queryByRole("button", { name: "Use emp_id as the key" })).toBeNull();          // the chosen key is not offered again
+  expect(screen.getByText(/unique in HR: yes · unique in PR: no · 5 rows repeat/)).toBeInTheDocument();
+  await userEvent.click(screen.getByRole("button", { name: "Use last_name + salary as the key" }));
+  await waitFor(() => expect(calls.some(([u, i]) => u === "/api/setup/keys/use" && JSON.parse(i!.body as string).picks[0] === 1)).toBe(true));
+});
+
+test("Auto stopped in the key search: the heading and the key line say so", async () => {
+  stubApi({ ...ROUTES, "/api/compare": () => withAuto({ stopped: true, key: [], key_unique: null }) });
+  mount(<AutoPanel />);
+  expect(await screen.findByRole("heading", { level: 2, name: "Stopped before a key was found - nothing has run yet" })).toBeInTheDocument();
+  expect(screen.getByText(/Auto was stopped during the key search - pick a key/)).toBeInTheDocument();
+});

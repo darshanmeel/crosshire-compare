@@ -88,3 +88,28 @@ def test_a_file_of_a_swept_run_says_the_run_is_gone(c):
     shutil.rmtree(ws_of(c).data["result"]["folder"])
     r = c.get(f"/api/results/{rid}/file/{pair}__summary.json")
     assert r.status_code == 410 and "Press **Compare**" in r.json()["detail"]
+
+
+def test_simple_compare_is_kept_and_runs_without_the_report_or_the_engine_html(c):
+    """Simple compare: a run setting, kept like the others; the run has the same counts and files but
+    no diff.html, no report (asked for, it says why) and no profile - and the Summary still reads."""
+    first = auto_run(c)["run"]
+    assert c.put("/api/compare/settings", json={"simple": True}, headers=W).json()["simple"] is True
+    s = state(c)
+    assert s["settings"]["simple"] is True and s["stale"] is False        # it changes what is built, not the answer
+    from tests.webkit import compare
+    assert compare(c)["state"] == "done"
+    run = state(c)["run"]
+    assert run["simple"] is True and run["id"] != first["id"] and run["matched"] == first["matched"]
+    folder, pair = Path(ws_of(c).data["result"]["folder"]), run["pair"]
+    names = {p.name for p in folder.iterdir()}
+    assert {f"{pair}__summary.json", f"{pair}__cell_diffs.csv", f"{pair}__left_only.csv"} <= names
+    assert not {f"{pair}__diff.html", f"{pair}__report.html", f"{pair}__profile.csv"} & names
+    base = f"/api/results/{run['id']}"
+    assert c.get(f"{base}/summary").json()["counts"][2]["value"] == run["matched"]
+    r = c.get(f"{base}/report")
+    assert r.status_code == 409 and "Simple compare" in r.json()["detail"]
+    f = c.get(f"{base}/files").json()
+    assert f["engine"] is None and not any(x["name"].endswith("report.html") for x in f["files"])
+    z = c.post(f"{base}/zip", headers=W).json()["zip"]
+    assert z and not (folder / f"{pair}__report.html").exists()

@@ -112,6 +112,7 @@ def test_file_flow_gives_the_counts_and_the_files(monkeypatch, tmp_path):
     assert res["counts"] == expected_counts() and res["pair"] == "Left_compare_Right"   # the defaults, not the file stems
     assert res["keys"] == ["emp_id"]
     folder, pair = res["folder"], res["pair"]
+    _report(f)                                                # the report is written on its first ask
     for suffix in OUTPUT_SUFFIXES:
         assert (folder / f"{pair}__{suffix}").exists(), suffix
     assert not (folder / f"{pair}__paired.csv").exists()      # written when asked for, not as the run goes
@@ -368,8 +369,9 @@ def test_downloads_and_saves(monkeypatch, tmp_path):
     res = auto(f)
     folder, pair, rid = res["folder"], res["pair"], res["body"]["id"]
     out = tmp_path / "out"
-    assert (folder / f"{pair}__report.html").exists() and not (folder / f"{pair}__paired.csv").exists()
-    view = f.call("files").json()
+    assert not (folder / f"{pair}__report.html").exists() and not (folder / f"{pair}__paired.csv").exists()
+    view = f.call("files").json()                             # Downloads lists the report: written now
+    assert (folder / f"{pair}__report.html").exists()
     assert view["paired"] is False and view["zip"] is None and view["save_folder"] == str(out / f"{pair}__{rid}")
     assert "Paired rows" not in [x["label"] for x in view["files"]]
     z = f.call("zip").json()["zip"]

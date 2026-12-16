@@ -9,14 +9,18 @@ The config comes from the Downloads tab after a run (or the run folder's __confi
 Its "pairs" list, or a --pairs CSV with left,right[,name_left,name_right] columns, runs
 each pair on the config's settings. A database side asks for its password, or reads
 COMPARE_PASSWORD_<CONNECTION>. A side picked from a folder connection takes a bare file name,
-read in that folder; --connections adds a JSON or YAML connections file for the run. Exit code: 0 all identical, 1 a difference, 2 an error.
+read in that folder; --connections adds a JSON or YAML connections file for the run; --xlsx
+writes <pair>__results.xlsx beside the other files. Exit code: 0 all identical, 1 a difference
+(duplicate-key rows included), 2 an error.
 """
 from __future__ import annotations
 
 import argparse
 import csv
 import getpass
+import json
 import os
+from types import SimpleNamespace
 import sys
 from pathlib import Path
 
@@ -68,6 +72,17 @@ def console_safe() -> None:
             pass                                 # not a text console: leave it be
 
 
+def workbook(folder: Path, js: dict) -> Path:
+    """The Excel workbook of a finished run, from its folder and summary.json - the run's connection
+    is closed by now, and the workbook reads the files anyway."""
+    from .outputs import write_xlsx
+    files = {p.name: p for p in folder.iterdir() if p.is_file()}
+    run = {"folder": folder, "files": files, "pair": js["pair"], "run_id": js["run_id"],
+           "started_at": js["started_at"], "result": SimpleNamespace(**js["result"]), "cfg": js["settings"],
+           "mode": js["settings"].get("mode") or js["result"]["mode"]}
+    return write_xlsx(run, js["sources"]["A"]["name"], js["sources"]["B"]["name"], folder / f"{js['pair']}__results.xlsx")
+
+
 def main(argv: list[str] | None = None) -> int:
     console_safe()
     ap = argparse.ArgumentParser(prog="python -m tablecmp.run", description=__doc__.split("\n\n")[0])
@@ -85,6 +100,7 @@ def main(argv: list[str] | None = None) -> int:
     ap.add_argument("--out", "-o", help="copy each run folder here (default: it stays in the work folder)")
     ap.add_argument("--connections", "-c", action="append", default=[],
                     help="a JSON or YAML connections file to use as well (may be given again)")
+    ap.add_argument("--xlsx", action="store_true", help="also write the Excel workbook into each run folder")
     ap.add_argument("--quiet", "-q", action="store_true", help="no progress, just the results")
     args = ap.parse_args(argv)
     before = os.environ.get(FILES_ENV)
@@ -127,8 +143,14 @@ def _run(args: argparse.Namespace) -> int:
             print(f"  ✗ {o.status}: {o.error}", flush=True)
         else:
             c = o.counts
+            sj = next(Path(o.folder).glob("*__summary.json"), None) if o.folder else None
+            js = json.loads(sj.read_text(encoding="utf-8")) if sj else None
+            dups = js["result"]["dup_left"] + js["result"]["dup_right"] if js else 0
             print(f"  → {o.status}: {c['matched']:,} matched · {c['differ']:,} differ ({c['cells']:,} cells) · "
-                  f"{c['only_left']:,} only left · {c['only_right']:,} only right\n    {o.folder}", flush=True)
+                  f"{c['only_left']:,} only left · {c['only_right']:,} only right"
+                  + (f" · {dups:,} duplicate-key rows" if dups else "") + f"\n    {o.folder}", flush=True)
+            if args.xlsx and js:
+                print(f"    {workbook(Path(o.folder), js)}", flush=True)
     if len(done) > 1:
         print(f"\n{len(done)} pairs: " + ", ".join(
             f"{sum(o.status == s for o in done)} {s.lower()}" for s in dict.fromkeys(o.status for o in done)))

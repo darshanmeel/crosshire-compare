@@ -14,7 +14,8 @@ import { marks } from "../ui/marks";
 import { ResultsPage } from "./ResultsPage";
 import { ResultsView } from "./ResultsView";
 
-beforeEach(() => setView({ view: "results" }));
+beforeEach(() => setView({ view: "results", tab: "summary" }));
+const asked = (calls: Call[], part: string) => calls.some(([u]) => u.startsWith("/api/results/r1/values?") && u.includes(part));
 
 const RUN: RunView = {
   id: "r1", at: "10:00:00", pair: "HR_compare_Right", mode: "key", names: ["HR", "Right"], keys: ["emp_id"],
@@ -32,8 +33,9 @@ const SUMMARY = {
   mode: "key", keys: ["emp_id"], key_line: "Rows are matched on **emp_id** - **2,960** rows matched", key_warning: null,
   counts: [{ label: "Rows HR", value: 3000 }, { label: "Rows Right", value: 2985 }, { label: "Matched on key", value: 2960 },
            { label: "Only in HR", value: 40 }, { label: "Only in Right", value: 25 },
-           { label: "Rows that differ", value: 649, help: "Matched rows where at least one compared column differs" }],
-  filter_note: "", unmatched: null,
+           { label: "Rows that differ", value: 649, help: "Matched rows where at least one compared column differs" },
+           { label: "Duplicate key rows HR", value: 0 }, { label: "Duplicate key rows Right", value: 0 }],
+  distinct_keys: 3025, filter_note: "", unmatched: null,
   column_counts: [{ label: "Key", value: 1 }, { label: "Compared", value: 3 }, { label: "Not compared", value: 0 },
                   { label: "Only in HR", value: 1 }, { label: "Only in Right", value: 1 }],
   one_sided: "", overall: [{ label: "Overall match %", value: "78.07%" }, { label: "Fully matched rows", value: 2311 },
@@ -50,29 +52,27 @@ const SUMMARY = {
   buckets: [{ id: "matched", label: "Keys matched (2,960)" }, { id: "differ", label: "Matched but different (649)" }],
   default_bucket: "differ", sided_tip: "",
 };
-const bucketBody = (bucket: string) => ({
-  bucket, subset: { left: "only_a", right: "only_b" }[bucket] ?? bucket,
-  by_key: bucket === "differ" ? {
-    title: "**By key value** - where the :red[649 differing rows] sit, per key column of **emp_id**",
-    tables: [{ column: "emp_id", title: "**emp_id** - top 2 values by rows that differ", table: frame(
-      ["emp_id", "Matched rows", "Rows that differ", "% of those rows", "Cells that differ", "Columns that differ"],
-      [["E1", 40, 12, 30, 15, "salary, department"], ["E2-a-very-long-key-value-that-must-not-break-the-row", 8, 8, 100, 8, "salary"]]) }],
-    after: "**Every column across these rows** - its values, counted on each side",
-  } : null,
-  columns: [{ column: "emp_id", title: "**emp_id** · key", sides: bucket === "left" ? ["a"] : ["a", "b"] },
-    ...(bucket === "differ" ? [{ column: "salary", differs: "salary", title: "**salary** · :red[12 rows differ]", sides: ["a", "b"] }] : [])],
-  empty: "",
-  shown: ["emp_id"], groups: [{ title: "Key columns", items: [{ name: "emp_id", label: "emp_id" }] },
-                              { title: "Compared columns", items: [{ name: "department", label: "department" }] }],
-});
-const COLUMNS = {
-  hash_caption: "",
-  tips: ["Each compared column on the **2,960** rows paired on emp_id - :red[differing first], worst first"],
-  differ_error: "**3 column(s) differ**: department (337)",
-  rows: null, rest: ["active"], rest_title: "Other columns - 1 not open",
-  cards: [{ column: "department", head: ":red[**department** · text - 337 mismatches (11.39%)]", warning: "",
-            pairs: frame(["HR · department", "Right · department", "Count", "%"], [["Sales", "Sales EMEA", 130, 38.58]]) }],
-  near_match: true,
+const bucketBody = (bucket: string, url = "") => {
+  const u = new URL(url, "http://x");
+  const exact = u.searchParams.get("exact") === "true";
+  const col = (c: string) => ({ column: c, title: `**${c}**`, sides: bucket === "left" ? ["a"] : ["a", "b"],
+                                ...(bucket === "differ" && c !== "emp_id" ? { differs: c } : {}) });
+  return {
+    bucket, subset: { left: "only_a", right: "only_b" }[bucket] ?? bucket,
+    by_key: bucket === "differ" ? {
+      title: "**By key value** - where the :red[649 differing rows] sit, per key column of **emp_id**",
+      tables: [{ column: "emp_id", title: "**emp_id** - top 2 values by rows that differ", table: frame(
+        ["emp_id", "Matched rows", "Rows that differ", "% of those rows", "Cells that differ", "Columns that differ"],
+        [["E1", 40, 12, 30, 15, "salary, department"], ["E2-a-very-long-key-value-that-must-not-break-the-row", 8, 8, 100, 8, "salary"]]) }],
+      after: "**Every column across these rows** - its values, counted on each side",
+    } : null,
+    columns: exact ? u.searchParams.getAll("add").map(col)
+      : [{ column: "emp_id", title: "**emp_id** · key", sides: bucket === "left" ? ["a"] : ["a", "b"] },
+         ...(bucket === "differ" ? [{ column: "salary", differs: "salary", title: "**salary** · :red[12 rows differ]", sides: ["a", "b"] }] : [])],
+    empty: "",
+    shown: ["emp_id"], groups: [{ title: "Key columns", items: [{ name: "emp_id", label: "emp_id" }] },
+                                { title: "Compared columns", items: [{ name: "department", label: "department" }] }],
+  };
 };
 const PAIRS: Record<string, unknown> = {
   department: { column: "department", mismatches: 337, distinct: 3, pairs: [
@@ -112,16 +112,33 @@ function serve(calls: Call[], st: () => CompareState = () => state()) {
     const fx = url.match(/^\/api\/results\/r1\/buckets\/(\w+)\/facts/);
     if (fx) return json(FACTS(fx[1]));
     const b = url.match(/^\/api\/results\/r1\/buckets\/(\w+)/);
-    if (b) return json(bucketBody(b[1]));
-    const p = url.match(/^\/api\/results\/r1\/pairs\/(\w+)\?limit=5$/);
+    if (b) return json(bucketBody(b[1], url));
+    const p = url.match(/^\/api\/results\/r1\/pairs\/(\w+)\?limit=\d+$/);
     if (p) return json(PAIRS[p[1]]);
     const o = url.match(/^\/api\/results\/r1\/one-sided\/([AB])\?limit=(\d+)$/);
     if (o) return json(oneSided(o[1], Number(o[2])));
-    if (url.startsWith("/api/results/r1/columns")) return json(COLUMNS);
     if (url === "/api/results/r1/near-match") return json(NEAR);
     return json({ detail: "not here" }, 404);
   });
 }
+
+test("duplicate-key rows get their own segment, tab and panels, never counted as one-sided", async () => {
+  const counts = SUMMARY.counts.map((m, i) => (i === 7 ? { ...m, value: 3 } : m));
+  vi.stubGlobal("fetch", vi.fn(async (url: string, init?: RequestInit) => {
+    if (url === "/api/results/r1/summary") return json({ ...SUMMARY, counts });
+    const d = url.match(/^\/api\/results\/r1\/duplicates\/([AB])\?limit=(\d+)$/);
+    if (d) return json({ ...oneSided(d[1], Number(d[2])), total: d[1] === "B" ? 3 : 0, rows: d[1] === "B" ? oneSided("B", 3).rows : [] });
+    return serve([])(url, init);
+  }));
+  mount(<ResultsPage />);
+  const legend = (await screen.findByText("Fully matched", { selector: ".legend li" })).closest("ul")!;
+  await waitFor(() => expect(legend).toHaveTextContent("Duplicate key 3"));
+  expect(legend).toHaveTextContent("Only in Right 25");
+  await userEvent.click(screen.getByRole("tab", { name: /^Duplicate keys\s*3$/ }));
+  expect(getView().tab).toBe("dups");
+  expect(await screen.findByRole("region", { name: /^Duplicate keys in Right/ })).toBeInTheDocument();
+  expect(await screen.findByText("No HR row repeats a key more often than the other side.")).toBeInTheDocument();
+});
 
 test("rows set aside have their own tab, only when a side has any", async () => {
   vi.stubGlobal("fetch", serve([]));
@@ -147,7 +164,7 @@ const side = (side: "A" | "B", label: string, nulls: number) => ({
   prefixes: [{ value: "E10", n: 100, pct: 15.41 }], suffixes: [{ value: "-UK", n: 300, pct: 46.22 }],
   spellings: side === "B" ? [{ members: ["Finance", "finance"], rows: 12, why: "differ only in case" }] : [],
 });
-const FACTS = (bucket: string) => ({ bucket, columns: [{ column: "emp_id", sides: [side("A", "HR", 0), side("B", "Right", 10)] }] });
+const FACTS = (bucket: string) => ({ bucket, columns: ["emp_id", "department"].map((column) => ({ column, sides: [side("A", "HR", 0), side("B", "Right", 10)] })) });
 
 test("the head reads the verdict, the row outcome and the tabs, bound to the view", async () => {
   vi.stubGlobal("fetch", serve([]));
@@ -166,6 +183,8 @@ test("the head reads the verdict, the row outcome and the tabs, bound to the vie
   expect(legend).toHaveTextContent("Only in HR 40");
   expect(legend).toHaveTextContent("Only in Right 25");
   expect(screen.getByText("3,025 distinct keys across both files")).toBeInTheDocument();
+  expect(legend).toHaveTextContent("Duplicate key 0");
+  expect(screen.queryByRole("tab", { name: /Duplicate keys/ })).toBeNull();          // only when there are some
   const tabs = screen.getByRole("tablist", { name: "Result views" });
   expect(within(tabs).getByRole("tab", { name: "Summary" })).toHaveAttribute("aria-selected", "true");
   expect(within(tabs).getByRole("tab", { name: /^Differing rows\s*649$/ })).toBeInTheDocument();
@@ -195,27 +214,58 @@ test("with no run yet the page points back at the setup", async () => {
   expect(getView()).toMatchObject({ view: "setup", anchor: "sources" });
 });
 
-test("the Summary: tiles, the Columns panel with its one-sided foot, and Profile by bucket", async () => {
+test("the Summary: tiles, the Columns panel with its one-sided foot", async () => {
   const calls: Call[] = [];
   vi.stubGlobal("fetch", serve(calls));
   mount(<ResultsView run={RUN} limit={1000} />);
   const tiles = (await screen.findByText("Rows HR")).closest(".tiles") as HTMLElement;
-  for (const t of ["3,000", "2,985", "2,960", "2,311", "78.07%"]) expect(within(tiles).getByText(t)).toBeInTheDocument();
+  for (const t of ["3,000", "2,985", "78.07%"]) expect(within(tiles).getByText(t)).toBeInTheDocument();
   expect(within(tiles).getByText("of 6 · key 1")).toBeInTheDocument();
   const table = screen.getByRole("table", { name: "Columns" });
   const rows = within(table).getAllByRole("row");
-  expect(within(rows[1]).getByText("key")).toHaveClass("chip", "key");
-  expect(within(rows[1]).getByText("EmployeeId")).toHaveClass("cb");
-  expect(within(rows[2]).getByText("337")).toHaveClass("neg-n");
-  expect(within(rows[2]).getByText("88.61%")).toBeInTheDocument();
-  expect(within(rows[3]).getByText("B: remove thousands separators")).toBeInTheDocument();
+  // the differing columns lead, most mismatches first; the key after them
+  expect(within(rows[1]).getByText("337")).toHaveClass("neg-n");
+  expect(within(rows[1]).getByText("88.61%")).toBeInTheDocument();
+  expect(within(rows[2]).getByText("B: remove thousands separators")).toBeInTheDocument();
+  expect(within(rows[3]).getByText("31")).toHaveClass("neg-n");
+  expect(within(rows[4]).getByText("key")).toHaveClass("chip", "key");
+  expect(within(rows[4]).getByText("EmployeeId")).toHaveClass("cb");
   expect(rows).toHaveLength(5);                              // header + key + 3 compared; one-sided ones in the foot
   const foot = screen.getByText("Not compared").closest(".panel-foot") as HTMLElement;
   expect(foot).toHaveTextContent("first_name · only in HR");
   expect(foot).toHaveTextContent("CostCenter · only in Right");
-  // the key line is said once, in the caption under the tiles
-  expect(screen.getByText("emp_id", { selector: ".summary > .caption b" }).parentElement).toHaveTextContent(
-    "Rows are matched on emp_id - 2,960 rows matched · Match figures are measured on the 2,960 rows that paired.");
+  // the key and matched rows are in the headline, so the caption under the tiles keeps only the measure
+  expect(screen.getByText(/Match figures are measured on the 2,960 rows that paired/, { selector: ".summary > .caption" })).toBeInTheDocument();
+  expect(document.querySelector(".summary > .caption b")).toBeNull();
+  // Profile by bucket and Columns & values are tabs of their own now: the Summary asks for neither
+  expect(screen.queryByRole("region", { name: "Profile by bucket" })).toBeNull();
+  expect(screen.queryByRole("region", { name: "Column" })).toBeNull();
+  expect(calls.some(([u]) => u.includes("/buckets/") || u.includes("/key-values"))).toBe(false);
+});
+
+test("a Simple compare run: the Summary keeps its counts and columns, the report and value views say they are off", async () => {
+  const calls: Call[] = [];
+  vi.stubGlobal("fetch", serve(calls));
+  const run = { ...RUN, simple: true };
+  mount(<ResultsView run={run} limit={1000} />);
+  const table = await screen.findByRole("table", { name: "Columns" });
+  expect(within(table).getAllByRole("row")).toHaveLength(5);
+  expect(screen.queryByRole("button", { name: "Values of department" })).toBeNull();
+  expect(screen.getByRole("status")).toHaveTextContent("not built in Simple compare");
+  expect(screen.getByRole("button", { name: "Run the full compare" })).toBeEnabled();
+  cleanup();
+  setView({ view: "results", tab: "report" });
+  mount(<ResultsView run={run} limit={1000} />);
+  expect(screen.getByRole("status")).toHaveTextContent("The report - not built in Simple compare");
+  expect(document.querySelector("iframe")).toBeNull();
+  expect(calls.some(([u]) => /\/(values|pairs|buckets|report)/.test(u))).toBe(false);
+});
+
+test("Profile by bucket, its own tab: one column to start, the Columns menu adds more, chips take them away", async () => {
+  const calls: Call[] = [];
+  vi.stubGlobal("fetch", serve(calls));
+  setView({ tab: "buckets" });
+  mount(<ResultsView run={RUN} limit={1000} />);
   const bucket = await screen.findByRole("group", { name: "Bucket" });
   expect(within(bucket).getByRole("button", { name: "Matched but different (649)" })).toHaveAttribute("aria-pressed", "true");
   expect(await screen.findByText("Every column across these rows")).toBeInTheDocument();
@@ -237,32 +287,34 @@ test("the Summary: tiles, the Columns panel with its one-sided foot, and Profile
   await waitFor(() => expect(within(keys).getAllByRole("row")).toHaveLength(6));
   await userEvent.type(screen.getByRole("searchbox", { name: "Find a value of emp_id" }), "E3");
   await waitFor(() => expect(calls.some(([u]) => u === "/api/results/r1/key-values?column=emp_id&search=E3&page=1&size=25")).toBe(true));
-  // each ticked column as an opened row of the Columns table, on this bucket's rows
-  expect(await screen.findByRole("list", { name: "Top values of emp_id in Matched but different" })).toBeInTheDocument();
-  expect(calls.map(([u]) => u)).toContain("/api/results/r1/values?column=emp_id&subset=differ&side=both&basis=all&size=10");
-  expect(screen.getByRole("table", { name: "Values of emp_id in Matched but different" })).toBeInTheDocument();
-  expect(screen.getByRole("group", { name: "Percent of for emp_id in Matched but different" })).toBeInTheDocument();
-  // a tab a column: only the open one is counted; one that differs is counted on the rows where it differs, chart and table
-  expect(calls.some(([u]) => u.includes("column=salary&subset=differ"))).toBe(false);
-  await userEvent.click(screen.getByRole("tab", { name: "salary" }));
-  await screen.findByRole("list", { name: "Top values of salary in Matched but different" });
-  expect(screen.queryByRole("list", { name: "Top values of emp_id in Matched but different" })).toBeNull();
-  expect(calls.map(([u]) => u)).toContain("/api/results/r1/values?column=salary&subset=differ&side=both&differs=salary&basis=all&size=10");
-  expect(calls.map(([u]) => u)).toContain("/api/results/r1/values?column=salary&subset=differ&side=both&differs=salary&basis=all&page=1&size=25");
+  // one column to start: the one that differs most, counted on the rows where it differs
+  await waitFor(() => expect(calls.some(([u]) => u === "/api/results/r1/buckets/differ?add=department&exact=true")).toBe(true));
+  expect(await screen.findByRole("list", { name: "Top values of department in Matched but different" })).toBeInTheDocument();
+  expect(calls.map(([u]) => u)).toContain("/api/results/r1/values?column=department&subset=differ&side=both&differs=department&basis=all&size=10");
+  expect(screen.getByRole("table", { name: "Values of department in Matched but different" })).toBeInTheDocument();
+  expect(screen.queryByRole("tablist", { name: "Column" })).toBeNull();             // a tab a column only when there are several
+  expect(calls.some(([u]) => u.includes("column=emp_id&subset=differ"))).toBe(false);
+  // the Columns menu holds the picker; a column added gets a tab and a chip
+  await userEvent.click(screen.getByRole("button", { name: "Columns · 1 of 2" }));
+  const pick = screen.getByRole("group", { name: "Columns to count" });
+  await userEvent.click(within(pick).getByRole("checkbox", { name: "emp_id" }));
+  await waitFor(() => expect(calls.some(([u]) => u === "/api/results/r1/buckets/differ?add=department&add=emp_id&exact=true")).toBe(true));
+  await userEvent.click(await screen.findByRole("tab", { name: "emp_id" }));
+  await screen.findByRole("list", { name: "Top values of emp_id in Matched but different" });
+  expect(screen.queryByRole("list", { name: "Top values of department in Matched but different" })).toBeNull();
+  const chips = screen.getByRole("list", { name: "Columns counted" });
+  await userEvent.click(within(chips).getByRole("button", { name: "Remove department" }));
+  await waitFor(() => expect(calls.some(([u]) => u === "/api/results/r1/buckets/differ?add=emp_id&exact=true")).toBe(true));
+  expect(within(chips).queryByRole("button", { name: "Remove department" })).toBeNull();
+  // another bucket starts again on the one column
   await userEvent.click(within(bucket).getByRole("button", { name: "Keys matched (2,960)" }));
-  await waitFor(() => expect(calls.some(([u]) => u === "/api/results/r1/buckets/matched")).toBe(true));
-  const pick = await screen.findByRole("group", { name: "Columns to count" });
-  expect(within(pick).getByText("1 of 2 ticked")).toBeInTheDocument();
-  expect(within(pick).getByRole("checkbox", { name: "emp_id" })).toBeChecked();
-  await userEvent.click(within(pick).getByRole("checkbox", { name: "department" }));
-  await waitFor(() => expect(calls.some(([u]) => u === "/api/results/r1/buckets/matched?add=emp_id&add=department&exact=true")).toBe(true));
-  expect(within(pick).getByRole("checkbox", { name: "department" })).toBeChecked();
-  expect(within(pick).getByText("2 of 2 ticked")).toBeInTheDocument();
-  await userEvent.click(within(pick).getByRole("button", { name: "Clear" }));
-  expect(within(pick).getByRole("checkbox", { name: "department" })).not.toBeChecked();
+  await waitFor(() => expect(calls.some(([u]) => u === "/api/results/r1/buckets/matched?add=department&exact=true")).toBe(true));
+  await userEvent.click(screen.getByRole("button", { name: "Columns · 1 of 2" }));
+  const again = screen.getByRole("group", { name: "Columns to count" });
+  await userEvent.click(within(again).getByRole("button", { name: "Clear" }));
   await waitFor(() => expect(calls.some(([u]) => u === "/api/results/r1/buckets/matched?exact=true")).toBe(true));
-  await userEvent.click(within(pick).getByRole("button", { name: "Default" }));
-  expect(within(pick).getByRole("checkbox", { name: "emp_id" })).toBeChecked();
+  await userEvent.click(within(again).getByRole("button", { name: "Default" }));
+  expect(within(again).getByRole("checkbox", { name: "department" })).toBeChecked();
 });
 
 test("Profile by bucket on one side's rows shows that side alone", async () => {
@@ -309,21 +361,53 @@ test("Why they differ: the value pairs, near-match for all-different values, the
   expect(getView().tab).toBe("rows");
 });
 
-test("Columns & values opens on request: a card per column, more columns, near-match", async () => {
+test("Columns & values, its own tab: one column at a time, the rows it counts, and three views", async () => {
   const calls: Call[] = [];
   vi.stubGlobal("fetch", serve(calls));
+  setView({ tab: "columns" });
   mount(<ResultsView run={RUN} limit={1000} />);
-  await screen.findByRole("table", { name: "Columns" });
-  expect(calls.some(([u]) => u.startsWith("/api/results/r1/columns"))).toBe(false);
-  await userEvent.click(screen.getByText("Columns & values"));
-  await userEvent.click(await screen.findByText((_, el) => el?.tagName === "SUMMARY" && el.textContent === "department · text - 337 mismatches (11.39%)"));
-  expect(within(screen.getByRole("table", { name: "Where department differs" })).getByText("Sales EMEA")).toBeInTheDocument();
-  expect(screen.getByText("Profile by bucket")).toBeInTheDocument();
-  await userEvent.click(within(screen.getByRole("group", { name: "Other columns - 1 not open" })).getByRole("checkbox", { name: "active" }));
-  await waitFor(() => expect(calls.some(([u]) => u === "/api/results/r1/columns?open=active")).toBe(true));
-  // Why they differ read near-match already (salary's pairs are all different), so it is shown at once
-  expect(await screen.findByRole("table", { name: "Near-match analysis" })).toBeInTheDocument();
-  expect(screen.queryByRole("button", { name: "Run near-match analysis" })).toBeNull();
+  const panel = await screen.findByRole("region", { name: "Column" });
+  const select = within(panel).getByRole("combobox", { name: "Column" });
+  expect(select).toHaveValue("department");                                  // the most mismatches first
+  expect(within(select).getAllByRole("option").map((o) => o.textContent)).toEqual(
+    ["department · 337 differ", "salary · 319 differ", "active · 31 differ", "emp_id · key", "CostCenter · only in Right", "first_name · only in HR"]);
+  expect(within(panel).getByText("88.61% match", { exact: false })).toBeInTheDocument();
+  const bucket = within(panel).getByRole("group", { name: "Bucket" });
+  expect(within(bucket).getByRole("button", { name: "Matched but different (649)" })).toHaveAttribute("aria-pressed", "true");
+  await within(panel).findByRole("list", { name: "Top values of department in Matched but different" });
+  expect(calls.map(([u]) => u)).toContain("/api/results/r1/values?column=department&subset=differ&side=both&basis=all&size=10");
+  // one column's queries only: nothing for the other columns, nothing for the hidden views
+  expect(calls.some(([u]) => /column=(salary|active|emp_id)/.test(u) || u.includes("/pairs/") || u.includes("/buckets/"))).toBe(false);
+  // a chip picks another column; its own differing rows are a bucket of their own
+  await userEvent.click(within(within(panel).getByRole("group", { name: "Columns that differ" })).getByRole("button", { name: /^salary/ }));
+  expect(select).toHaveValue("salary");
+  await userEvent.click(within(bucket).getByRole("button", { name: "salary differs (319)" }));
+  await waitFor(() => expect(asked(calls, "column=salary&subset=differ&side=both&differs=salary&basis=all&size=10")).toBe(true));
+  await userEvent.click(within(bucket).getByRole("button", { name: "All rows" }));
+  await within(panel).findByRole("list", { name: "Top values of salary in All rows" });
+  // value pairs and near-match, for the picked column
+  const views = within(panel).getByRole("group", { name: "Column views" });
+  await userEvent.click(within(views).getByRole("button", { name: "Value pairs & near-match" }));
+  expect(within(views).getByRole("button", { name: "Value pairs & near-match" })).toHaveAttribute("aria-pressed", "true");
+  const pairs = await within(panel).findByRole("table", { name: "Where salary differs" });
+  expect(within(pairs).getByText("10035.42")).toHaveClass("cb");
+  expect(calls.map(([u]) => u)).toContain("/api/results/r1/pairs/salary?limit=25");
+  await userEvent.click(within(panel).getByRole("button", { name: "Run near-match analysis" }));
+  expect(await within(panel).findByRole("table", { name: "Near-match analysis" })).toHaveTextContent("39.8%");
+  // by key value: the bars and every key value, as on Profile by bucket
+  await userEvent.click(within(views).getByRole("button", { name: "By key value" }));
+  expect(await within(panel).findByRole("list", { name: "emp_id - rows that differ by value" })).toBeInTheDocument();
+  expect(calls.map(([u]) => u)).toContain("/api/results/r1/buckets/differ?exact=true");
+  expect(await within(panel).findByRole("table", { name: "Every value of emp_id with rows that differ" })).toBeInTheDocument();
+});
+
+test("Inspect on a Columns row opens that column on Columns & values", async () => {
+  vi.stubGlobal("fetch", serve([]));
+  mount(<ResultsView run={RUN} limit={1000} />);
+  const table = await screen.findByRole("table", { name: "Columns" });
+  await userEvent.click(within(table).getByRole("button", { name: "Inspect active" }));
+  expect(getView().tab).toBe("columns");
+  expect(await screen.findByRole("combobox", { name: "Column" })).toHaveValue("active");
 });
 
 test("One-sided rows: two panels, their files, show all, the pattern and the key note", async () => {
@@ -387,20 +471,14 @@ test("One-sided rows: B's panel reads B's own column names, from the Summary's l
   expect(screen.getByText("Dept", { selector: ".pattern span" })).toBeInTheDocument();
 });
 
-test("the Summary's folds start Profile by bucket open, Columns & values closed, and stay as they were left", async () => {
+test("Columns & values and Profile by bucket are tabs after Summary", async () => {
   vi.stubGlobal("fetch", serve([]));
-  mount(<ResultsView run={RUN} limit={1000} />);
-  await screen.findByRole("table", { name: "Columns" });
-  const fold = (name: string) => screen.getByRole("region", { name }).querySelector("details")!;
-  expect(fold("Profile by bucket").open).toBe(true);
-  expect(fold("Columns & values").open).toBe(false);
-  await userEvent.click(screen.getByText("Profile by bucket"));
-  expect(fold("Profile by bucket").open).toBe(false);
-  cleanup();
-  mount(<ResultsView run={RUN} limit={1000} />);
-  await screen.findByRole("table", { name: "Columns" });
-  expect(fold("Profile by bucket").open).toBe(false);
-  expect(fold("Columns & values").open).toBe(false);
+  mount(<ResultsPage />);
+  const tabs = await screen.findByRole("tablist", { name: "Result views" });
+  await within(tabs).findByRole("tab", { name: "Profile by bucket" });
+  expect(within(tabs).getAllByRole("tab").map((x) => x.textContent).slice(0, 3)).toEqual(["Summary", "Columns & values", "Profile by bucket"]);
+  await userEvent.click(within(tabs).getByRole("tab", { name: "Profile by bucket" }));
+  expect(getView().tab).toBe("buckets");
 });
 
 test("marks reads *italic* as well", () => {
@@ -409,24 +487,17 @@ test("marks reads *italic* as well", () => {
   expect(screen.getByText("bold").tagName).toBe("B");
 });
 
-test("near-match runs on its button when nothing has read it yet", async () => {
-  vi.stubGlobal("fetch", serve([]));
-  const { ColumnsView } = await import("./ColumnsView");
-  mount(<ColumnsView run={RUN} />);
-  await userEvent.click(await screen.findByRole("button", { name: "Run near-match analysis" }));
-  expect(await screen.findByRole("table", { name: "Near-match analysis" })).toBeInTheDocument();
-});
-
 test("Profile by bucket: Simple by default, Extended reads each column's facts as pills a side each", async () => {
   const calls: Call[] = [];
   vi.stubGlobal("fetch", serve(calls));
+  setView({ tab: "buckets" });
   mount(<ResultsView run={RUN} limit={1000} />);
   const depth = await screen.findByRole("group", { name: "Column profile" });
   expect(within(depth).getByRole("button", { name: "Simple" })).toHaveAttribute("aria-pressed", "true");
   await screen.findByText("Every column across these rows");
   expect(calls.some(([u]) => u.includes("/facts"))).toBe(false);          // simple asks nothing more
   await userEvent.click(within(depth).getByRole("button", { name: "Extended" }));
-  await waitFor(() => expect(calls.some(([u]) => u === "/api/results/r1/buckets/differ/facts")).toBe(true));
+  await waitFor(() => expect(calls.some(([u]) => u === "/api/results/r1/buckets/differ/facts?add=department&exact=true")).toBe(true));
   const a = await screen.findByRole("list", { name: "Facts · HR" });
   expect(a).toHaveTextContent("Nullsnone");
   expect(a).toHaveTextContent("TopE1 · 0.15%");
@@ -439,7 +510,24 @@ test("Profile by bucket: Simple by default, Extended reads each column's facts a
   expect(within(depth).getByRole("button", { name: "Extended" })).toHaveAttribute("aria-pressed", "true");
 });
 
-const asked = (calls: Call[], part: string) => calls.some(([u]) => u.startsWith("/api/results/r1/values?") && u.includes(part));
+
+test("with differences, Why they differ comes first and columns that match on every row fold into one line", async () => {
+  const ledger = { ...SUMMARY.ledger, rows: SUMMARY.ledger.rows.map((r) => (r[0] === "active" ? [...r.slice(0, 5), 2960, 0, 100] : r)) };
+  vi.stubGlobal("fetch", vi.fn(async (url: string, init?: RequestInit) =>
+    (url === "/api/results/r1/summary" ? json({ ...SUMMARY, ledger }) : serve([])(url, init))));
+  mount(<ResultsView run={RUN} limit={1000} />);
+  const table = await screen.findByRole("table", { name: "Columns" });
+  const cols = document.querySelector(".summary [aria-labelledby='h-cols']")!;
+  expect(cols.previousElementSibling?.querySelector("[aria-labelledby='h-cols']")).toBeFalsy();
+  expect(screen.getAllByRole("heading", { level: 2 })[0].textContent).not.toBe("Columns");   // the cause first
+  expect(within(table).queryByText("IsActive")).toBeNull();
+  const show = screen.getByRole("button", { name: "Show them" });
+  expect(screen.getByText("1 column matches on every row")).toBeInTheDocument();
+  expect(show).toHaveAttribute("aria-expanded", "false");
+  await userEvent.click(show);
+  expect(within(table).getByText("IsActive")).toBeInTheDocument();
+  expect(screen.getByRole("button", { name: "Hide them" })).toHaveAttribute("aria-expanded", "true");
+});
 
 test("the Summary's top values: a strip of five a side, a histogram for numbers, and a row opens every value", async () => {
   const calls: Call[] = [];
@@ -450,7 +538,7 @@ test("the Summary's top values: a strip of five a side, a histogram for numbers,
   expect(await within(table).findByRole("img", { name: "Top values of department on HR: Alpha 30.00%, Bravo 23.33%, Charlie 16.67%, Delta 10.00%, Echo 3.33%, 35 more 14.00%, null 2.67%" })).toBeInTheDocument();
   expect(await within(table).findByRole("img", { name: /^Top values of department on Right: Alpha 29\.94%/ })).toBeInTheDocument();
   expect(calls.map(([u]) => u)).toContain("/api/results/r1/values?column=department&side=a&basis=nonnull&size=5&bins=12");
-  const dept = within(table).getAllByRole("row")[2];
+  const dept = within(table).getAllByRole("row")[1];
   expect(within(dept).getByText("+35 more 14.00%")).toBeInTheDocument();
   expect(within(dept).getAllByText(/^Echo/)).toHaveLength(2);
   expect(within(dept).getByText("null 2.67%")).toBeInTheDocument();

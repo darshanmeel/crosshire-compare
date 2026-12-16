@@ -36,7 +36,7 @@
 .dep-pairs-list .v { text-align: right; font-family: var(--font-mono); font-size: 12px; color: var(--fs-text); }
 .dep-pairs-list li.faint .xy code, .dep-pairs-list li.faint .v { color: var(--fs-text3); }
 .dep-pairs .caption { margin: 0; }
-.prof-stats-wide th.ra { white-space: normal; width: 96px; line-height: 1.4; padding-top: 4px; padding-bottom: 4px; }
+.prof-stats-wide th.ra { white-space: normal; width: 128px; line-height: 1.4; padding-top: 4px; padding-bottom: 4px; }
 .prof-stats-wide .top .clip { max-width: 96px; }
 .prof-stats-wide .two .barcell .v { min-width: 50px; }
 .prof-stats-wide th, .prof-stats-wide td { padding-left: 6px; padding-right: 6px; }

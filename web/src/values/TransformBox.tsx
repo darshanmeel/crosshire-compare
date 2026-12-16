@@ -9,6 +9,7 @@ import { errorText, useSetupSend, useStepsRebuild, type CheckView, type Frame, t
 import { FrameTable } from "../setup/FrameTable";
 import { sideLabels } from "../sources/names";
 import { setView, useView } from "../shell/view";
+import { TopMatch } from "./TopMatch";
 import "./values.css";
 
 type Which = "A" | "B";
@@ -34,6 +35,31 @@ function caseOf(s: SetupReady, spec: Spec): string | null {
   return spec.case || (s.settings.ignore_case ? "ignore" : "exact");
 }
 
+/** A number pair's own tolerance: absolute and relative (%), null follows the global absolute one. */
+function ToleranceBox({ s, spec }: { s: SetupReady; spec: Spec }) {
+  const send = useSetupSend();
+  const abs = spec.tolerance ?? null, rel = spec.rel_tolerance ?? null;
+  const put = (a: number | null, r: number | null) =>
+    send.mutate({ method: "PUT", path: "/tolerance", body: { rev: s.rev, canon: spec.canon, abs: a, rel_pct: r } });
+  const read = (v: string) => (v.trim() === "" ? null : Number(v));
+  return (
+    <div className="vx-tol" role="group" aria-label="Tolerance">
+      <span className="lbl">Tolerance</span>
+      <CommitInput type="number" min={0} step="any" className="short" aria-label={`Absolute tolerance for ${spec.canon}`}
+                   placeholder={`global ${s.settings.tolerance}`} value={abs == null ? "" : String(abs)}
+                   onDone={(v) => put(read(v), rel == null ? null : rel * 100)} />
+      <CommitInput type="number" min={0} max={100} step="any" className="short" aria-label={`Relative tolerance % for ${spec.canon}`}
+                   placeholder="none" value={rel == null ? "" : String(+(rel * 100).toPrecision(12))}
+                   onDone={(v) => put(abs, read(v))} />
+      <span className="unit">%</span>
+      {(abs != null || rel != null) && (
+        <LinkButton aria-label={`Clear the tolerance for ${spec.canon}`} onClick={() => put(null, null)}>Clear</LinkButton>
+      )}
+      {send.error && <ErrorNote role="alert">{errorText(send.error)}</ErrorNote>}
+    </div>
+  );
+}
+
 /** The editor's head: A chip ⇄ B chip, the type both sides become, the case, how the pair was made. */
 export function PairHead({ s, spec }: { s: SetupReady; spec: Spec }) {
   const send = useSetupSend();
@@ -54,6 +80,7 @@ export function PairHead({ s, spec }: { s: SetupReady; spec: Spec }) {
         {(m?.types ?? s.types).map((t) => <option key={t}>{t}</option>)}
       </select>
       {cs && <Chip title={spec.case ? "Set in the column table" : "Follows Ignore case in values"}>{cs} case</Chip>}
+      {spec.kind === "number" && <ToleranceBox s={s} spec={spec} />}
       <span className="grow" />
       {by && <Pill tone={tone}>paired by {by}{tone === "warn" && !/check/.test(by) ? " · check" : ""}</Pill>}
       {send.error && <ErrorNote role="alert">{errorText(send.error)}</ErrorNote>}
@@ -147,9 +174,11 @@ const col = (f: Frame | undefined, name: string) => (f ? f.columns.indexOf(name)
 const cell = (f: Frame, r: number, name: string) => { const i = col(f, name); return i < 0 ? "" : String(f.rows[r]?.[i] ?? ""); };
 
 /** Do two compared values match, as the run would read them: numbers within the tolerance, text in its case. */
-function same(a: string, b: string, kind: string, fold: boolean, tol: number) {
-  if (kind === "number" && a !== "" && b !== "" && !Number.isNaN(Number(a)) && !Number.isNaN(Number(b)))
-    return Math.abs(Number(a) - Number(b)) <= tol;
+function same(a: string, b: string, kind: string, fold: boolean, tol: number, rel = 0) {
+  if (kind === "number" && a !== "" && b !== "" && !Number.isNaN(Number(a)) && !Number.isNaN(Number(b))) {
+    const x = Number(a), y = Number(b);
+    return Math.abs(x - y) <= Math.max(tol, rel * Math.max(Math.abs(x), Math.abs(y)));
+  }
   return fold ? a.toLowerCase() === b.toLowerCase() : a === b;
 }
 
@@ -173,7 +202,8 @@ function Preview({ s, spec, which, check }: { s: SetupReady; spec: Spec; which: 
   const [me, them] = which === "A" ? labels : [labels[1], labels[0]];
   /** Each shown row's match, as the run would read it; null where the other side has no such row. */
   const oks = f && !f.error && o && !o.error
-    ? f.rows.map((_, r) => (r < o.rows.length ? same(cell(f, r, "Compared as"), cell(o, r, "Compared as"), spec.kind, fold, s.settings.tolerance) : null))
+    ? f.rows.map((_, r) => (r < o.rows.length ? same(cell(f, r, "Compared as"), cell(o, r, "Compared as"), spec.kind, fold,
+                                                          spec.tolerance ?? s.settings.tolerance, spec.rel_tolerance ?? 0) : null))
     : [];
   const shown = oks.filter((x) => x !== null).length;
   const heads = [`${src} · before`, steps ? `after step ${steps}` : "as read", `as ${spec.kind}`];   // a phone card labels its values with them
@@ -220,12 +250,49 @@ function Preview({ s, spec, which, check }: { s: SetupReady; spec: Spec; which: 
   );
 }
 
-/** Transform and convert values: one pair's steps per side, the step chips, the preview, the check. */
-export function TransformBox({ s }: { s: SetupReady }) {
+/** Add a step: a search over every step the server knows, grouped (Clean, Convert, …). */
+function StepPicker({ m, picked, disabled, onPick }: { m: StepsMeta; picked: string | undefined; disabled: boolean; onPick: (op: string) => void }) {
+  const [find, setFind] = useState("");
+  const words = find.trim().toLowerCase();
+  const groups = new Map<string, string[]>();
+  for (const op of Object.keys(m.steps)) {
+    if (words && !op.toLowerCase().includes(words)) continue;
+    const g = m.groups?.[op] ?? "Other";
+    groups.set(g, [...(groups.get(g) ?? []), op]);
+  }
+  return (
+    <div className="vx-picker">
+      <label className="vx-find">
+        <Icon name="search" size="sm" />
+        <input type="search" aria-label="Find a step" placeholder="Find a step - trim, split, date…" value={find}
+               onChange={(e) => setFind(e.target.value)} />
+      </label>
+      <div className="ops vx-ops" role="group" aria-labelledby="vx-add">
+        {!groups.size && <span className="dim">No step called “{find.trim()}”.</span>}
+        {[...groups].map(([g, ops]) => (
+          <div key={g} className="vx-group" role="group" aria-label={g}>
+            <span className="lbl" aria-hidden="true">{g}</span>
+            {ops.map((op) => (
+              <button key={op} type="button" aria-pressed={picked === op} disabled={disabled} onClick={() => onPick(op)}>
+                {op}{(m.steps[op] ?? []).length ? "…" : ""}
+              </button>
+            ))}
+          </div>
+        ))}
+      </div>
+    </div>
+  );
+}
+
+/** Transform and convert values: one pair's steps per side, the step picker, the previews, the check.
+ *  `pair` picks the pair (else the view's); `inline` is the column table's panel - no first-rows
+ *  preview and no list of the other pairs, the top values do the showing. */
+export function TransformBox({ s, pair: at, inline }: { s: SetupReady; pair?: number; inline?: boolean }) {
   const send = useSetupSend();
   const redo = useStepsRebuild();
   const meta = useStepsMeta();
-  const { pair } = useView();
+  const view = useView();
+  const pair = at ?? view.pair;
   const [picked, setMode] = useState<{ canon: string; mode: Mode } | null>(null);
   const [draft, setDraft] = useState<{ op: string; params: Record<string, string> } | null>(null);
   const [err, setErr] = useState("");
@@ -372,21 +439,16 @@ export function TransformBox({ s }: { s: SetupReady }) {
             <span className="lbl" id="vx-add">Add a step</span>
             <span className="sub">{both ? `to both - ${labels[0]} and ${labels[1]}` : `to ${labels[wi]} only`}</span>
           </span>
-          <div className="ops" role="group" aria-labelledby="vx-add">
-            {Object.keys(m.steps).map((op) => (
-              <button key={op} type="button" aria-pressed={draft?.op === op} disabled={pending} onClick={() => pick(op)}>
-                {op}{(m.steps[op] ?? []).length ? "…" : ""}
-              </button>
-            ))}
-          </div>
+          <StepPicker m={m} picked={draft?.op} disabled={pending} onPick={pick} />
         </div>
 
-        <Preview s={s} spec={spec} which={which} check={checkLine} />
+        <TopMatch s={s} spec={spec} />
+        {inline ? <div className="vx-checkline">{checkLine}</div> : <Preview s={s} spec={spec} which={which} check={checkLine} />}
         {ck?.error && <ErrorNote role="alert">{errorText(ck.error)}</ErrorNote>}
         {ck?.data?.said && <div className="note">{ck.data.said}</div>}
         {report && <FrameTable label="Conversion check" frame={report} />}
       </div>
-      <div className="panel-foot">
+      {!inline && <div className="panel-foot">
         <span>Other conversions this run:</span>
         {!others.length && <span className="dim">none</span>}
         {others.map(({ x, j }) => {
@@ -402,7 +464,7 @@ export function TransformBox({ s }: { s: SetupReady }) {
             </span>
           );
         })}
-      </div>
+      </div>}
     </>
   );
 }

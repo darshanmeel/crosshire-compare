@@ -1,16 +1,15 @@
 // web/src/results/SummaryView.tsx - the Summary tab (SPEC §08): the tiles and their caption, the
-// Columns panel with its match bars and the one-sided columns, Why they differ beside it, and under
-// them two folds: Profile by bucket and Columns & values (each column's value pairs).
+// Columns panel with its match bars and the one-sided columns, and Why they differ beside it. A row's
+// Inspect opens that column on the Columns & values tab.
 import type { ReactNode } from "react";
 import type { RunView } from "../compare/types";
-import { Expander } from "../ui/Expander";
+import { setView } from "../shell/view";
 import { Icon } from "../ui/icons";
-import { Chip, ErrorNote, Loading, num, pctText, Tile } from "../ui/kit";
+import { Button, Chip, ErrorNote, Loading, num, pctText, plural, Tile } from "../ui/kit";
 import { marks } from "../ui/marks";
-import { BucketProfile } from "./BucketProfile";
-import { ColumnsView } from "./ColumnsView";
 import { Failed } from "./Failed";
 import { NONE, usePick } from "./pickStore";
+import { SimpleOff } from "./SimpleOff";
 import { RankKey, TopCell, ValueDetail } from "./TopValues";
 import { useSummary } from "./useSummary";
 import { WhyTheyDiffer } from "./WhyTheyDiffer";
@@ -42,11 +41,19 @@ function MatchBars({ ok, bad, pct }: { ok: number; bad: number; pct: number }) {
   );
 }
 
-function ColumnsPanel({ s, names, matched, runId }: { s: Summary; names: [string, string]; matched: number; runId: string }) {
+function ColumnsPanel({ s, names, matched, runId, simple }: { s: Summary; names: [string, string]; matched: number; runId: string; simple?: boolean }) {
   const [NA, NB] = names;
   const [open, setOpen] = usePick<string[]>("vc_open", NONE);
+  const [, pickColumn] = usePick<string>(`cv_col_${runId}`, "");
   const rows = ledgerRows(s.ledger);
-  const shown = rows.filter((r) => !r.Role.startsWith("only in"));
+  const [fold, setFold] = usePick("fold_matched", true);
+  const bad = (r: LedgerRow) => n(r.Mismatched) ?? 0;
+  const listed = rows.filter((r) => !r.Role.startsWith("only in"));
+  const differ = listed.filter((r) => bad(r) > 0).sort((x, y) => bad(y) - bad(x));
+  // with differences: the differing columns first (most first), then key and not compared, the rest folded into one line
+  const clean = differ.length ? listed.filter((r) => bad(r) === 0 && r.Role !== "key" && n(r.Matched) != null) : [];
+  const rest = differ.length ? listed.filter((r) => bad(r) === 0 && !clean.includes(r)) : [];
+  const shown = differ.length ? [...differ, ...rest, ...(fold ? [] : clean)] : listed;
   const onlyA = rows.filter((r) => r.Role === `only in ${NA}`), onlyB = rows.filter((r) => r.Role === `only in ${NB}`);
   const hash = s.mode === "hash";
   const gapA = `Values only in ${NA}`, gapB = `Values only in ${NB}`;
@@ -75,8 +82,8 @@ function ColumnsPanel({ s, names, matched, runId }: { s: Summary; names: [string
     <section className="panel" aria-labelledby="h-cols">
       <div className="panel-head">
         <h2 id="h-cols">Columns</h2>
-        <span className="sub">{hash ? "values present on one side only, per compared column" : `match measured on the ${num(matched)} paired rows`} · open a row for every value</span>
-        <div className="actions"><RankKey /></div>
+        <span className="sub">{hash ? "values present on one side only, per compared column" : `match measured on the ${num(matched)} paired rows`}{simple ? "" : " · open a row for every value"}</span>
+        {!simple && <div className="actions"><RankKey /></div>}
       </div>
       <div className="tblwrap">
         <table className="tbl cards" aria-label="Columns">
@@ -85,23 +92,27 @@ function ColumnsPanel({ s, names, matched, runId }: { s: Summary; names: [string
             {hash
               ? <><th className="num">Only in {NA}</th><th className="num">Only in {NB}</th><th /></>
               : <><th className="num">Matched</th><th className="num">Mismatched</th><th className="match-col">Match %</th></>}
-            <th className="vc-top-h">Top values · % of all rows</th><th><span className="sr-only">Open</span></th>
+            {!simple && <><th className="vc-top-h">Top values · % of all rows</th><th><span className="sr-only">Open</span></th></>}
           </tr></thead>
           <tbody>{shown.map((r, i) => {
-            const on = open.includes(r.Column);
+            const on = !simple && open.includes(r.Column);
             return [
               <tr key={r.Column} className={[r.Role === "paired, not compared" ? "muted" : "", on ? "vc-on" : ""].filter(Boolean).join(" ") || undefined}>
                 <td className="m ca" data-label={NA}>{String(r[NA] ?? "-")}</td><td className="m cb" data-label={NB}>{String(r[NB] ?? "-")}</td>
                 <td data-label="Read as"><ReadAs text={String(r["Read as"] ?? "")} /></td>
                 {cell(r)}
-                <td data-label="Top values"><TopCell runId={runId} column={r.Column} names={names} /></td>
-                <td>
+                {!simple && <><td data-label="Top values"><TopCell runId={runId} column={r.Column} names={names} /></td>
+                <td className="vc-acts">
+                  <button type="button" className="icon-btn" aria-label={`Inspect ${r.Column}`} title={`Inspect ${r.Column} on Columns & values`}
+                          onClick={() => { pickColumn(r.Column); setView({ tab: "columns" }); }}>
+                    <Icon name="search" />
+                  </button>
                   <button type="button" className="icon-btn vc-open" aria-expanded={on} aria-controls={on ? `vc-${i}` : undefined}
                           aria-label={`Values of ${r.Column}`} title={`Values of ${r.Column}`}
                           onClick={() => setOpen(on ? open.filter((c) => c !== r.Column) : [...open, r.Column])}>
                     <Icon name="chevron" />
                   </button>
-                </td>
+                </td></>}
               </tr>,
               on && (
                 <tr key={"vc:" + r.Column} id={`vc-${i}`} className="vc-detail">
@@ -112,6 +123,12 @@ function ColumnsPanel({ s, names, matched, runId }: { s: Summary; names: [string
           })}</tbody>
         </table>
       </div>
+      {clean.length > 0 && (
+        <div className="panel-foot">
+          <span>{plural(clean.length, "column matches", "columns match")} on every row</span>
+          <Button size="sm" variant="ghost" aria-expanded={!fold} onClick={() => setFold(!fold)}>{fold ? "Show them" : "Hide them"}</Button>
+        </div>
+      )}
       {(onlyA.length > 0 || onlyB.length > 0) && (
         <div className="panel-foot not-compared">
           <span><strong>Not compared</strong> - present on one side only:</span>
@@ -125,7 +142,6 @@ function ColumnsPanel({ s, names, matched, runId }: { s: Summary; names: [string
 
 export function SummaryView({ run }: { run: RunView }) {
   const q = useSummary(run.id);
-  const [values, setValues] = usePick("fold_values", false);
   if (q.error) return <Failed error={q.error} />;
   const s = q.data;
   if (!s) return <Loading>Reading…</Loading>;
@@ -148,27 +164,17 @@ export function SummaryView({ run }: { run: RunView }) {
       <div className="tiles">
         <Tile label={s.counts[0]?.label ?? `Rows ${NA}`} value={num(c.rowsA)} />
         <Tile label={s.counts[1]?.label ?? `Rows ${NB}`} value={num(c.rowsB)} />
-        <Tile label={s.counts[2]?.label ?? "Matched on key"} value={num(c.matched)} />
-        {s.overall && <Tile label="Fully matched" value={num(c.full)} />}
         {overall !== undefined && <Tile label="Overall match" value={String(overall)} />}
         <Tile label="Columns compared" value={num(cc.Compared as number)} small={`of ${num(every)} · key ${num(cc.Key as number)}`} />
       </div>
-      {(s.key_line || s.overall_caption) && (
-        <p className="caption">{s.key_line && marks(s.key_line)}{s.key_line && s.overall_caption && " · "}{s.overall_caption}</p>
-      )}
+      {/* matched and fully-matched rows are in the headline and the Row outcome bar above */}
+      {s.overall_caption && <p className="caption">{s.overall_caption}</p>}
       {s.hash_caption && <p className="caption">{s.hash_caption}</p>}
-      {/* the top values need the page's width, so Why they differ sits under the Columns, its parts side by side */}
-      <ColumnsPanel s={s} names={run.names} matched={c.matched} runId={run.id} />
-      <WhyTheyDiffer run={run} s={s} />
-      <BucketProfile run={run} buckets={s.buckets} first={s.default_bucket} sidedTip={s.sided_tip} />
-      {s.mode !== "hash" && (
-        <section className="panel fold cols-values" aria-label="Columns & values">
-          <Expander open={values} onToggle={setValues}
-            title={<>Columns &amp; values <span className="sub">value pairs per column, and near-match</span></>}>
-            <ColumnsView run={run} />
-          </Expander>
-        </section>
-      )}
+      {/* the cause first when anything differs; both need the page's width */}
+      {run.simple && <SimpleOff what="Value profiles and why the values differ" />}
+      {!run.simple && c.diff > 0 && <WhyTheyDiffer run={run} s={s} />}
+      <ColumnsPanel s={s} names={run.names} matched={c.matched} runId={run.id} simple={run.simple} />
+      {!run.simple && c.diff === 0 && <WhyTheyDiffer run={run} s={s} />}
     </div>
   );
 }

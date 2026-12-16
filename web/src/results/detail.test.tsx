@@ -7,7 +7,7 @@ import type { RunView } from "../compare/types";
 import { json, mount, type Call } from "../sources/testkit";
 import { serveValues } from "./testkit";
 import { pivot, type DiffRowsPage } from "./detailApi";
-import { DiffRowsTab } from "./DiffRowsTab";
+import { deltaText, DiffRowsTab } from "./DiffRowsTab";
 
 const RUN: RunView = {
   id: "r1", at: "10:00:00", pair: "X", mode: "key", names: ["HR", "Payroll"], keys: ["emp_id"],
@@ -256,4 +256,29 @@ test("Distinct values: the side, a column chip and the column grouped by", async
   expect(screen.queryByRole("group", { name: "Value from" })).toBeNull();
   await userEvent.click(screen.getByRole("button", { name: "Every row" }));
   expect(await screen.findByRole("table", { name: "Rows that differ" })).toBeInTheDocument();
+});
+
+test("a differing number cell shows Δ B − A and its %; on a number chip, Largest break first asks sort=delta", async () => {
+  const calls: Call[] = [];
+  const inner = serve(calls);
+  vi.stubGlobal("fetch", vi.fn(async (url: string, init?: RequestInit) => {
+    const r = await inner(url, init);
+    if (!url.startsWith("/api/results/r1/diff-rows")) return r;
+    return json({ ...(await r.json()), numeric: ["salary"] });
+  }));
+  mount(<DiffRowsTab run={RUN} />);
+  expect(await screen.findByText("Δ +47 · +0.56%")).toBeInTheDocument();
+  expect(screen.getByText("Δ -42.8 · -0.29%")).toBeInTheDocument();
+  expect(screen.queryByRole("button", { name: "Largest break first" })).toBeNull();     // only on a number column's chip
+  await userEvent.click(screen.getByRole("button", { name: "salary 2" }));
+  const big = await screen.findByRole("button", { name: "Largest break first" });
+  expect(big).toHaveAttribute("aria-pressed", "false");
+  await userEvent.click(big);
+  await waitFor(() => expect(calls.map(([u]) => u)).toContain("/api/results/r1/diff-rows?offset=0&limit=50&column=salary&sort=delta"));
+});
+
+test("Δ text: n/a when A is 0, < 0.01% for a tiny break, nothing for text", () => {
+  expect(deltaText("0", "5")).toBe("Δ +5 · n/a");
+  expect(deltaText("100000", "100000.001")).toBe("Δ +0.001 · < 0.01%");
+  expect(deltaText("abc", "5")).toBeNull();
 });

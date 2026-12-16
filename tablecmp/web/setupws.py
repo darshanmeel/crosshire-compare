@@ -8,6 +8,8 @@ held for the Columns, Values, Key and Rows sections, kept in ws.data:
   cmap           the column table (a DataFrame, replaced whole on every change - never edited)
   cmap_seed      setup.seed_key of the sides it was built for
   cmap_rev       counts the changes: the page's `rev`
+  carry_from     {tag: label} of the files a reloaded side replaced, until the table is carried over
+  carried        what the page says about a table kept for new files (setupws.carried)
   looks_like     {"A": {...}, "B": {...}} and looks_said, what could not be sampled
   data_match     (DataFrame, {a: b}) from Match by data
   filter_rows    the Rows filters (FILTER_COLS) and filter_for, the (columns, names) they were typed for
@@ -24,7 +26,7 @@ from fastapi import HTTPException
 
 from .. import keying, loading
 from .. import setup as su
-from ..columns import SHOWN_COLS, build_table, fill_looks, role_tone, roles
+from ..columns import SHOWN_COLS, build_table, carry_table, fill_looks, role_tone, roles
 from ..compare import side_labels
 from ..sources import Side
 from ..values import CASES, TYPES, ReadOptions, describe_step
@@ -74,26 +76,41 @@ def forget(ws: Workspace) -> None:
 
 
 def table(ws: Workspace) -> pd.DataFrame:
-    """The column table - built afresh for a new pair of files, with the looks-like suggestions
-    sampled once per pair. Whether it is fresh is decided again once the lock is held: a job
-    that had it may have put the table in meanwhile."""
+    """The column table - built afresh for the first pair of files, carried over to files loaded
+    in their place (columns.carry_table; the same columns keep it as it is), with the looks-like
+    suggestions sampled once per pair. Whether it is fresh is decided again once the lock is held:
+    a job that had it may have put the table in meanwhile."""
     A, B = sides(ws)
     if not _stale(ws, A, B):
         return ws.data["cmap"]
     with ws.lock:
         A, B = sides(ws)
-        key = su.seed_key(A, B)
-        fresh = ws.data.get("cmap") is None or ws.data.get("cmap_seed") != key
-        if fresh or "looks_like" not in ws.data:
+        key, held = su.seed_key(A, B), ws.data.get("cmap")
+        if held is None or ws.data.get("cmap_seed") != key or "looks_like" not in ws.data:
             looks, said = su.sniff_sides(A, B, opts(ws))
             ws.data.update(looks_like=looks, looks_said=said)
-            if fresh:
-                ws.data.update(cmap=build_table(A, B, looks), cmap_seed=key)
+            came = ws.data.pop("carry_from", None)
+            same = held is not None and ws.data.get("cmap_seed") == key
+            if not same:
+                new = build_table(A, B, looks) if held is None else carry_table(held, A, B, looks)
+                ws.data.update(cmap=new, cmap_seed=key)
                 ws.data["cmap_rev"] = ws.data.get("cmap_rev", 0) + 1
-                for k in ("auto_notes", "auto_summary", "key_formats"):
+                for k in ("auto_notes", "auto_summary", "key_formats", "carried"):
                     ws.data.pop(k, None)
                 forget(ws)
+            if held is not None and (came or not same):
+                ws.data["carried"] = carried(held, A, B, came or {}, same)
         return ws.data["cmap"]
+
+
+def carried(old: pd.DataFrame, A: Side, B: Side, came: dict, same: bool) -> dict:
+    """What the page says about a table kept for files loaded in place of the ones it was made on:
+    which files, and the columns that are new or gone ("A:x", "B:y")."""
+    was = {w: list(dict.fromkeys(c for c in old[f"{w} column"] if c)) for w in "AB"}
+    now = {"A": A.columns, "B": B.columns}
+    return {"from": {"A": came.get("A", A.label), "B": came.get("B", B.label)}, "same": same,
+            "added": [f"{w}:{c}" for w in "AB" for c in now[w] if c not in was[w]],
+            "gone": [f"{w}:{c}" for w in "AB" for c in was[w] if c not in now[w]]}
 
 
 def _stale(ws: Workspace, A: Side, B: Side) -> bool:
@@ -111,6 +128,7 @@ def put_table(ws: Workspace, new: pd.DataFrame, drop: bool = False) -> None:
     """A changed table takes the old one's place; with drop, what was worked out from it goes."""
     ws.data["cmap"] = new
     ws.data["cmap_rev"] = ws.data.get("cmap_rev", 0) + 1
+    ws.data.pop("carried", None)
     if drop:
         forget(ws)
 
@@ -135,7 +153,7 @@ def setup_view(ws: Workspace) -> dict:
                      "Role": role, "tone": role_tone(role)})
     dm = ws.data.get("data_match")
     return {
-        "ready": True, "names": [NA, NB], "rev": rev(ws),
+        "ready": True, "names": [NA, NB], "rev": rev(ws), "carried": ws.data.get("carried"),
         "columns": {"A": A.columns, "B": B.columns}, "types": TYPES, "cases": CASES,
         "rows": rows, "pairs": len(s.specs),
         "chips": [{"text": t, "cls": c} for t, c in su.chip_items(cmap, NA, NB)],
@@ -143,6 +161,7 @@ def setup_view(ws: Workspace) -> dict:
         "card": [{"label": k, "html": v} for k, v in su.card_rows(s, NA, NB)],
         "specs": [{"canon": sp.canon, "kind": sp.kind, "a_src": sp.a_src, "b_src": sp.b_src,
                    "a_steps": sp.a_steps, "b_steps": sp.b_steps, "case": sp.case, "describe": sp.describe(),
+                   "tolerance": sp.tolerance, "rel_tolerance": sp.rel_tolerance,
                    "a_said": [describe_step(x) for x in sp.a_steps], "b_said": [describe_step(x) for x in sp.b_steps]}
                   for sp in s.specs],
         "keys": s.keys, "compare": s.compare, "only_a": s.only_a, "only_b": s.only_b,
@@ -157,12 +176,16 @@ def setup_view(ws: Workspace) -> dict:
 
 
 def filter_rows(ws: Workspace) -> pd.DataFrame:
-    """The Rows filters - kept while the paired columns and the names are the ones they were typed
-    for, else one blank row. Rows a config put in (no filter_for yet) are taken for the table now."""
+    """The Rows filters - kept while the paired columns are the ones they were typed for, else one
+    blank row; an Apply to naming a side by its old name takes the new one. Rows a config put in
+    (no filter_for yet) are taken for the table now."""
     held = ws.data.get("filter_rows")
     now = (tuple(sp.canon for sp in su.setup_of(table(ws)).specs), tuple(names(ws)))
     made = ws.data.get("filter_for")
-    if held is not None and made in (None, now):
+    if held is not None and (made is None or made[0] == now[0]):
+        if made is not None and made[1] != now[1]:
+            held = held.assign(**{"Apply to": held["Apply to"].replace(dict(zip(made[1], now[1])))})
+            ws.data["filter_rows"] = held
         ws.data["filter_for"] = now
         return held
     return pd.DataFrame([loading.BLANK_FILTER], columns=loading.FILTER_COLS)

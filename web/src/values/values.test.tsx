@@ -1,15 +1,14 @@
-import { screen, waitFor } from "@testing-library/react";
+import { screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { vi } from "vitest";
 import { FiltersBox } from "./FiltersBox";
 import { HowValuesRead } from "./HowValuesRead";
 import { ValuesEditor } from "./ValuesEditor";
 import { getView, setView } from "../shell/view";
-import { json, mount, setup, type Call } from "../setup/testkit";
+import { json, mount, setup, stepsMeta, topValues, type Call } from "../setup/testkit";
+import { TransformBox } from "./TransformBox";
 
-const META = { steps: { trim: [], "left N characters": ["n"], "replace text": ["a", "b"], "to date": ["fmt"], "custom expression": ["expr"] },
-               labels: { n: "N", a: "find", b: "replace with", fmt: "format - blank tries the usual spellings", expr: "expression, x = the value" },
-               numeric: ["m", "n"], presets: { "27/08/2026": "%d/%m/%Y" }, types: ["text", "number", "date", "timestamp", "boolean"] };
+const META = stepsMeta();
 const TRY = { columns: ["In the file", "After the steps", "Compared as", "Converts"], rows: [["12,686.95", "12686.95", "12686.95", "yes"]], error: "" };
 const FILTERS = { rev: "0", rows: [{ "Apply to": "Both", Column: "", Operator: "=", Value: "", Type: "auto" }], columns: ["emp_id", "salary"],
                   apply_to: ["Both", "HR", "PR"], ops: ["=", "between", "is null"], types: ["auto", "string", "number", "date"], error: "" };
@@ -41,6 +40,7 @@ function server(over: (url: string, init?: RequestInit) => unknown = () => undef
     if (o !== undefined) return o;
     if (url === "/api/setup/steps" && !init?.method) return META;
     if (url.startsWith("/api/setup/try")) return url.endsWith("which=A") ? TRY_A : TRY_B;
+    if (url.startsWith("/api/setup/topvalues")) return topValues(Number(new URL(url, "http://x").searchParams.get("n")));
     if (url === "/api/setup/check") return CHECK;
     if (url === "/api/setup/settings") return S.settings;
     return S;
@@ -358,4 +358,59 @@ test("both sides alike: a changed parameter is sent to both sides; one that fail
   expect(await screen.findByText("B refused")).toBeInTheDocument();
   const adds = stepBodies(calls).filter((b) => b.action === "add").map((b) => [b.which, b.step.params.n]);
   expect(adds.at(-1)).toEqual(["A", "4"]);                               // A put back to what both had
+});
+
+test("a number pair's own tolerance: absolute and relative %, sent with the version; the preview honours it", async () => {
+  setView({ view: "values", pair: 1 });
+  const tol = setup({ specs: [setup().specs[0], { ...SALARY, kind: "number", tolerance: 0.1, rel_tolerance: null }] });
+  const calls = server((url, init) => (url === "/api/setup/tolerance" && init?.method === "PUT" ? tol : undefined));
+  mount(<ValuesEditor />);
+  const abs = await screen.findByLabelText("Absolute tolerance for salary");
+  expect(abs).toHaveAttribute("placeholder", `global ${S.settings.tolerance}`);
+  await userEvent.type(abs, "0.1");
+  await userEvent.tab();
+  await waitFor(() => expect(bodies(calls, "/api/setup/tolerance")).toEqual([{ rev: S.rev, canon: "salary", abs: 0.1, rel_pct: null }]));
+  await waitFor(() => expect(screen.getAllByRole("img", { name: "matches" })).toHaveLength(2));   // 7713.60 vs 7713.67 within 0.1
+  await userEvent.click(screen.getByRole("button", { name: "Clear the tolerance for salary" }));
+  await waitFor(() => expect(bodies(calls, "/api/setup/tolerance")[1]).toEqual({ rev: S.rev, canon: "salary", abs: null, rel_pct: null }));
+  expect(screen.getByLabelText("Relative tolerance % for salary")).toHaveAttribute("placeholder", "none");
+});
+
+test("the step picker: steps by group, a search narrows them, nothing found is said", async () => {
+  setView({ pair: 1 });
+  server();
+  mount(<TransformBox s={S} pair={1} inline />);
+  const add = await screen.findByRole("group", { name: "Add a step" });
+  expect(within(add).getByRole("group", { name: "Clean" })).toHaveTextContent("trim");
+  expect(within(add).getByRole("group", { name: "Convert" })).toHaveTextContent("to date…");
+  await userEvent.type(screen.getByRole("searchbox", { name: "Find a step" }), "REPL");
+  expect(within(add).getAllByRole("button").map((b) => b.textContent)).toEqual(["replace text…"]);
+  expect(within(add).queryByRole("group", { name: "Clean" })).toBeNull();
+  await userEvent.click(within(add).getByRole("button", { name: "replace text…" }));
+  expect(screen.getByLabelText("find")).toBeInTheDocument();               // its parameters open as before
+  await userEvent.clear(screen.getByRole("searchbox", { name: "Find a step" }));
+  await userEvent.type(screen.getByRole("searchbox", { name: "Find a step" }), "zzz");
+  expect(within(add).getByText("No step called “zzz”.")).toBeInTheDocument();
+});
+
+test("the top values: each side's values as compared, a match mark in words, the headline, Top 5 or 10", async () => {
+  const calls = server();
+  mount(<TransformBox s={S} pair={1} inline />);
+  expect(await screen.findByRole("status")).toHaveTextContent("Counting the values…");
+  const hr = await screen.findByRole("table", { name: "Top values · HR" });
+  expect(screen.getByText("HR values found in PR", { exact: false }).closest("p")).toHaveTextContent("2 of 3 HR values found in PR");
+  expect(within(hr).getAllByRole("row")[1]).toHaveTextContent("Okafor1,20040.00 % match");
+  expect(within(hr).getAllByRole("row")[3]).toHaveTextContent("Dubois30.10 % not in PR");
+  expect(within(screen.getByRole("table", { name: "Top values · PR" })).queryByText("not in HR")).toBeNull();
+  expect(screen.queryByRole("region", { name: "Preview" })).toBeNull();     // inline: the first-rows preview gives way
+  expect(calls.some(([u]) => u === "/api/setup/topvalues?canon=salary&n=10")).toBe(true);
+  await userEvent.click(screen.getByRole("button", { name: "Top 5" }));
+  await waitFor(() => expect(calls.some(([u]) => u === "/api/setup/topvalues?canon=salary&n=5")).toBe(true));
+});
+
+test("the top values: a step the server cannot read is said in its words", async () => {
+  server((url) => (url.startsWith("/api/setup/topvalues") ? { error: "DuckDB says: no function called +*", n: 10, A: null, B: null } : undefined));
+  mount(<TransformBox s={S} pair={1} inline />);
+  expect(await screen.findByRole("alert")).toHaveTextContent("DuckDB says: no function called +*");
+  expect(screen.queryByRole("table", { name: "Top values · HR" })).toBeNull();
 });

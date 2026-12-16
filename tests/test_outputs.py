@@ -79,7 +79,7 @@ def test_run_folder_has_every_file(tmp_path, monkeypatch):
     assert "hr_compare_payroll__paired.csv" not in names
     assert not [p for p in folder.iterdir() if p.is_dir()]          # flat: no <pair>/ sub-folder left
     js = json.loads((folder / "hr_compare_payroll__summary.json").read_text(encoding="utf-8"))
-    assert js["schema_version"] == 1 and js["pair"] == "hr_compare_payroll" and js["run_id"] == run["run_id"]
+    assert js["schema_version"] == 2 and js["pair"] == "hr_compare_payroll" and js["run_id"] == run["run_id"]
     assert js["started_at"] == run["started_at"] and "T" in js["started_at"]
     assert js["sources"]["A"]["name"] == "hr" and js["sources"]["B"]["label"] == "payroll_employees.csv"
     assert js["sources"]["A"]["rows"] == run["result"].rows_left_read

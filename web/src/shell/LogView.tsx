@@ -22,6 +22,7 @@ function Entry({ e }: { e: LogEntry }) {
         <span className="head"><strong>{marks(e.label)}</strong>
           {e.state === "running" && <Pill tone="run">running</Pill>}
           {e.state === "error" && <Pill tone="neg">error</Pill>}
+          {e.state === "stopped" && <Pill tone="idle">stopped</Pill>}
         </span>
         {job && lines.length > 0
           ? <details className="trace" open={e.state !== "done"}><summary>{plural(lines.length, "step")}<Icon name="chevron" size="sm" /></summary>{lines}</details>

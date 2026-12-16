@@ -1,10 +1,10 @@
 // web/src/keys/RunSettingsCard.tsx - "Run settings": the work folder and DuckDB's memory and disk limits
-// first (EngineLimits), then Re-run on every change, Profile both sides first, Rows to display per section
-// and Tables as - the compare settings (PUT /api/compare/settings). The setup's Run settings disclosure
+// first (EngineLimits), then Re-run on every change, Profile both sides first, Simple compare, Rows to display
+// per section and Tables as - the compare settings (PUT /api/compare/settings). The setup's Run settings disclosure
 // and the Rows page's Run settings card both hold it.
 import { useId } from "react";
 import { useQueryClient } from "@tanstack/react-query";
-import { AUTO_PROFILE_HELP, RERUN_HELP } from "../compare/types";
+import { AUTO_PROFILE_HELP, RERUN_HELP, SIMPLE_HELP } from "../compare/types";
 import { useCompareNow, useSaveSettings } from "../compare/useCompare";
 import { EngineLimits } from "../shell/EngineLimits";
 import "./keys.css";
@@ -35,6 +35,10 @@ export function RunSettingsCard() {
       <label className="check" title={AUTO_PROFILE_HELP}>
         <input type="checkbox" checked={set.auto_profile} onChange={(e) => save.mutate({ auto_profile: e.target.checked })} />
         Profile both sides first
+      </label>
+      <label className="check" title={SIMPLE_HELP}>
+        <input type="checkbox" checked={set.simple} onChange={(e) => save.mutate({ simple: e.target.checked })} />
+        Simple compare
       </label>
       <span className="runset-rows">
         <label htmlFor={`${id}-r`}>Rows to display per section</label>

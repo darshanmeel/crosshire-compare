@@ -20,6 +20,7 @@ class SettingsIn(BaseModel):
     auto_rerun: bool | None = None
     out_fmt: Literal["csv", "parquet", "both"] | None = None
     auto_profile: bool | None = None
+    simple: bool | None = None
 
 
 @router.get("/compare")
@@ -29,7 +30,7 @@ def compare_state(ws: Workspace = Depends(workspace)) -> dict:
 
 @router.put("/compare/settings")
 def put_settings(body: SettingsIn, ws: Workspace = Depends(workspace)) -> dict:
-    """Rows to display, Re-run on every change, Tables as and Auto's tick - kept beside phase 3's
+    """Rows to display, Re-run on every change, Tables as, Auto's tick and Simple compare - kept beside phase 3's
     switches in ws.data["settings"]. None of them makes a run stale."""
     with ws.lock:
         ws.data["settings"] = {**(ws.data.get("settings") or {}), **body.model_dump(exclude_none=True)}

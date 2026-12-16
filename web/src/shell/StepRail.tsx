@@ -94,7 +94,7 @@ export function CompareRail() {
     : view === "results" && run
       ? <>
           <Button onClick={() => goToSection("columns")}>Edit setup</Button>
-          <a className="btn primary" href={`/api/results/${run.id}/report?download=true`} download><Icon name="download" />Download report</a>
+          {!run.simple && <a className="btn primary" href={`/api/results/${run.id}/report?download=true`} download><Icon name="download" />Download report</a>}
         </>
       : <>
           <Button icon="sparkle" aria-label="Figure it all out" disabled={!loaded} onClick={() => auto.mutate()}>Figure it all out</Button>

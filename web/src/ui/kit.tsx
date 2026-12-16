@@ -230,7 +230,7 @@ export function Tabs<T extends string>({ items, value, onChange, label }: { item
   );
 }
 
-export function OutcomeBar({ segments, sub }: { segments: { label: ReactNode; n: number; cls: "c-full" | "c-diff" | "c-onlya" | "c-onlyb" }[]; sub?: ReactNode }) {
+export function OutcomeBar({ segments, sub }: { segments: { label: ReactNode; n: number; cls: "c-full" | "c-diff" | "c-onlya" | "c-onlyb" | "c-dup" }[]; sub?: ReactNode }) {
   const total = segments.reduce((s, x) => s + x.n, 0) || 1;
   return (
     <div className="outcome">

@@ -6,7 +6,10 @@ import os
 import re
 import shutil
 import tempfile
+import threading
 import uuid
+import weakref
+from contextlib import contextmanager
 from pathlib import Path
 
 import duckdb
@@ -22,6 +25,22 @@ def ident(s: object) -> str:
     return '"' + str(s).replace('"', '""') + '"'
 
 
+_watch = threading.local()
+
+
+@contextmanager
+def watching(cons: list):
+    """Every connection scratch() opens in this thread meanwhile goes onto `cons` as
+    (weak reference, temp folder), so a job's Stop can interrupt it and clear its spill folder.
+    Weak, so a connection the job has let go of is still freed as before."""
+    before = getattr(_watch, "cons", None)
+    _watch.cons = cons
+    try:
+        yield cons
+    finally:
+        _watch.cons = before
+
+
 def scratch(ordered: bool = False) -> duckdb.DuckDBPyConnection:
     """A fresh in-memory connection. Order is only preserved when asked, which lets
     DuckDB use every core for everything else."""
@@ -33,7 +52,11 @@ def scratch(ordered: bool = False) -> duckdb.DuckDBPyConnection:
     (work / "duckdb").mkdir(exist_ok=True)      # DuckDB makes the last folder only
     # a folder of its own: DuckDB names its spill files alike in every connection, and two
     # connections spilling into one folder crash. DuckDB removes the folder when it closes.
-    con.execute(f"SET temp_directory = {lit(str(work / 'duckdb' / uuid.uuid4().hex))}")
+    temp = work / "duckdb" / uuid.uuid4().hex
+    con.execute(f"SET temp_directory = {lit(str(temp))}")
+    cons = getattr(_watch, "cons", None)
+    if cons is not None:
+        cons.append((weakref.ref(con), temp))
     lim = engine_limits()
     con.execute(f"SET memory_limit = {lit(lim['memory'])}")
     con.execute(f"SET max_temp_directory_size = '{spill_cap(lim['disk'], work)}B'")

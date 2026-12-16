@@ -150,3 +150,19 @@ test("the boxes fill from a loaded config even with the config page closed (Conf
   mount(<ConfigSync />);
   await waitFor(() => expect(getForm("A")).toMatchObject({ name: "HR", path: "D:/x/hr.csv" }));
 });
+
+test("Run with these files sends the other files with the config", async () => {
+  const calls: Call[] = [];
+  vi.stubGlobal("fetch", server(calls));
+  mount(<ConfigView />);
+  const card = screen.getByRole("region", { name: "Config" });
+  await userEvent.click(within(card).getByRole("button", { name: "Path on disk" }));
+  await userEvent.type(within(card).getByLabelText("Path"), "D:/runs/x__config.json");
+  const go = screen.getByRole("button", { name: "Run with these files" });
+  expect(go).toBeDisabled();                                   // nothing other picked yet
+  await userEvent.type(screen.getByLabelText("Other file for Left"), "D:/data/hr_day2.csv");
+  await userEvent.click(go);
+  await waitFor(() => expect(calls.some(([u]) => u === "/api/sources/config")).toBe(true));
+  expect(JSON.parse(calls.find(([u]) => u === "/api/sources/config")![1]!.body as string))
+    .toEqual({ path: "D:/runs/x__config.json", left: "D:/data/hr_day2.csv", right: "" });
+});

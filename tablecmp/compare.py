@@ -15,6 +15,7 @@ import json
 import math
 import re
 import shutil
+import threading
 import time
 from dataclasses import dataclass, field
 from datetime import datetime
@@ -37,7 +38,7 @@ OP_MAP = {"=": "eq", "!=": "ne", ">": "gt", ">=": "ge", "<": "lt", "<=": "le",
 BOOL_WORDS = {"true": "true", "t": "true", "yes": "true", "y": "true", "1": "true",
               "false": "false", "f": "false", "no": "false", "n": "false", "0": "false"}
 # settings that change what is shown, not what the answer is
-DISPLAY_KEYS = ("name", "notes", "table_formats", "display_rows", "matched_by")
+DISPLAY_KEYS = ("name", "notes", "table_formats", "display_rows", "matched_by", "simple")
 ENGINE_HTML_ROWS = 2000                 # rows per tab in the engine's own diff.html
 MAX_ONE_SIDED = 100                     # one-sided columns read along with their side, each side
 ONE_SIDED_SHOWN = 6                     # of them counted for a bucket without being asked for
@@ -66,6 +67,9 @@ class Outcome:
     sample_unmatched_right: list = field(default_factory=list)
     duplicate_keys_left: int = 0        # rows that share their key with an earlier row
     duplicate_keys_right: int = 0
+    dup_left: int = 0                   # one-sided rows whose key is on the other side too: the key repeats more here
+    dup_right: int = 0
+    distinct_keys: int | None = None    # distinct key values over both sides, after the filters - key mode only
     set_aside_left: int = 0             # rows Load set aside for having too few or too many fields
     set_aside_right: int = 0
     error: str = ""
@@ -247,9 +251,11 @@ def filter_sql(filters: dict) -> str:
 
 def column_rules(specs: list[ColSpec], compare: list[str]) -> dict[str, dict]:
     """Every compared pair tells the engine its type: a number pair takes its own tolerance or
-    the global one; any other pair pins the tolerance at 0, or the engine would read a text code
+    the global one (an explicit 0 is exact), and its relative tolerance when set - a value matches
+    within either; any other pair pins the tolerance at 0, or the engine would read a text code
     like 001 against 1 as numbers; a text pair with its own Case beats the Ignore case switch."""
-    return {s.canon: {"type": "number", **({"tolerance": s.tolerance} if s.tolerance else {})}
+    return {s.canon: {"type": "number", **({"tolerance": s.tolerance} if s.tolerance is not None else {}),
+                      **({"rel_tolerance": s.rel_tolerance} if s.rel_tolerance is not None else {})}
             if s.kind == "number" else
             {"type": "string", "tolerance": 0.0,
              **({"ignore_case": s.case_rule()} if s.case_rule() is not None else {})}
@@ -322,6 +328,8 @@ def run_comparison(A: Side, B: Side, cfg: dict, opts: ReadOptions, sig: str = ""
             res = hash_compare(con, cfg, folder, say)
         else:
             res = engine_compare(con, cfg, folder, out, keys, say)
+            if res.mode == "key" and not res.error:
+                split_duplicates(con, folder, cfg["name"], res)
             drop_engine_tables(con)
         res.rows_left_read = res.rows_left_read or n_a
         res.rows_right_read = res.rows_right_read or n_b
@@ -335,9 +343,10 @@ def run_comparison(A: Side, B: Side, cfg: dict, opts: ReadOptions, sig: str = ""
                 dst = out / f"{cfg['name']}__set_aside_{word}.csv"
                 con.execute(f"COPY (SELECT line, fields, raw FROM read_parquet({lit(s.set_aside_path)}) ORDER BY line) "
                             f"TO {lit(str(dst))} (HEADER)")
-        name_sides(out / f"{cfg['name']}__diff.html", A, B, *(names or (A.name, B.name)))
+        name_sides(out / f"{cfg['name']}__diff.html", A, B, *(names or (A.name, B.name)),
+                   dups=res.dup_left + res.dup_right)
         run = {"result": res, "folder": out, "files": {p.name: p for p in out.glob("*")}, "seconds": elapsed,
-               "con": con, "left": "src_a", "right": "src_b", "cfg": cfg, "signature": sig,
+               "con": con, "lock": threading.RLock(), "left": "src_a", "right": "src_b", "cfg": cfg, "signature": sig,
                "at": started.strftime("%H:%M:%S"), "mode": mode, "run_id": rid, "pair": cfg["name"],
                "started_at": started.isoformat(timespec="seconds"), "verdict": verdict_of(res, mode),
                "one_sided": {w: [name for name, _ in pairs] for w, pairs in extra.items()}}
@@ -351,9 +360,14 @@ def run_comparison(A: Side, B: Side, cfg: dict, opts: ReadOptions, sig: str = ""
 _ENGINE_FILES = re.compile(r'<div class="files">.*?</div>', re.S)
 
 
-def name_sides(path: Path, A: Side, B: Side, NA: str, NB: str) -> None:
+DUP_LINE = ("Rows whose key repeats and found no partner are listed here under Left only / Right only; "
+            "the report counts them as duplicate keys.")
+
+
+def name_sides(path: Path, A: Side, B: Side, NA: str, NB: str, dups: int = 0) -> None:
     """The engine's report heads its L and R with the views it read (duckdb://src_a); this
-    says which side is which - Left = the name given, and what it was read from."""
+    says which side is which - Left = the name given, and what it was read from. With
+    duplicate-key rows a line under it says where the engine's report lists them."""
     if not path.exists():
         return
     import html
@@ -364,6 +378,8 @@ def name_sides(path: Path, A: Side, B: Side, NA: str, NB: str) -> None:
                 + (f" &middot; {html.escape(where)}" if where else ""))
     text = path.read_text(encoding="utf-8")
     block = f'<div class="files">\n    {line("l", "Left", A, NA)}\n    {line("r", "Right", B, NB)}\n  </div>'
+    if dups:
+        block += f'\n  <p class="dup-note">{html.escape(DUP_LINE)}</p>'
     path.write_text(_ENGINE_FILES.sub(lambda _m: block, text, count=1), encoding="utf-8", newline="\n")
 
 
@@ -383,6 +399,7 @@ def engine_compare(con, cfg: dict, folder: Path, out: Path, keys: list[str], say
         # replace a Both filter on the same column, not add to it
         "left_filter_sql": filter_sql(cfg["left_filters"]) or None,
         "right_filter_sql": filter_sql(cfg["right_filters"]) or None,
+        "html": not cfg.get("simple"),       # Simple compare: no diff.html
         "html_limit": ENGINE_HTML_ROWS,      # the rows shown on screen are display-only
         "html_all_limit": 0,                 # its "all rows" tab re-joins every row: most of a run's spill
         "write_empty": True,                 # the fixed file set: empty tables keep their header
@@ -395,6 +412,37 @@ def engine_compare(con, cfg: dict, folder: Path, out: Path, keys: list[str], say
     res = Outcome.from_engine(csvdiff.CsvDiff(con).compare(spec, out))
     res.mode = "key" if keys else "position"
     return res
+
+
+def split_duplicates(con, folder: Path, name: str, res: Outcome) -> None:
+    """The engine lists a row whose key repeats and found no partner as one-sided. When its key
+    value is on the other side too it is a duplicate-key row: taken out of <pair>__<side>_only.csv
+    into <pair>__<side>_duplicates.csv (key columns, occurrence, then the rest). Reads the
+    engine's views (__l, __r after the filters; __lk, __rk with the occurrence), so it runs
+    before drop_engine_tables."""
+    keys = list(res.keys)
+    part = ", ".join(ident(k) for k in keys)
+    same = " AND ".join(f"x.{ident(k)} IS NOT DISTINCT FROM y.{ident(k)}" for k in keys)
+    repeats = res.duplicate_keys_left or res.duplicate_keys_right
+    # no key repeats: every row is its key, so nothing can be a duplicate - only the empty files are written
+    res.distinct_keys = (int(con.execute(f"SELECT count(*) FROM (SELECT {part} FROM __l UNION SELECT {part} FROM __r)")
+                             .fetchone()[0]) if repeats else res.matched_rows + res.only_left + res.only_right)
+    for side, mine, partner, other in (("left", "__lk", "__rk", "__r"), ("right", "__rk", "__lk", "__l")):
+        lone = (f"NOT EXISTS (SELECT 1 FROM {partner} y WHERE {same} AND x.__occ__ = y.__occ__) "
+                f"AND EXISTS (SELECT 1 FROM {other} y WHERE {same})") if repeats else "false"
+        con.execute(f"CREATE OR REPLACE TEMP TABLE __{side}_dups AS SELECT {', '.join(f'x.{ident(k)}' for k in keys)}, "
+                    f"x.__occ__ AS occurrence, x.* EXCLUDE (__rn__, __occ__, {part}) FROM {mine} x WHERE {lone} "
+                    f"ORDER BY x.__rn__")
+        n = int(con.execute(f"SELECT count(*) FROM __{side}_dups").fetchone()[0])
+        con.execute(f"COPY __{side}_dups TO {lit(str(folder / f'{name}__{side}_duplicates.csv'))} "
+                    f"(FORMAT CSV, HEADER, DELIMITER ',')")
+        if n:                       # the engine's file stays as it wrote it when there is nothing to take out
+            con.execute(f"COPY (SELECT x.* EXCLUDE (__rn__, __occ__) FROM {mine} x WHERE NOT EXISTS "
+                        f"(SELECT 1 FROM {partner} y WHERE {same} AND x.__occ__ = y.__occ__) "
+                        f"AND NOT EXISTS (SELECT 1 FROM {other} y WHERE {same}) ORDER BY x.__rn__) "
+                        f"TO {lit(str(folder / f'{name}__{side}_only.csv'))} (FORMAT CSV, HEADER, DELIMITER ',')")
+        setattr(res, f"dup_{side}", n)
+        setattr(res, f"only_{side}", getattr(res, f"only_{side}") - n)
 
 
 def drop_engine_tables(con) -> None:

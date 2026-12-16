@@ -3,13 +3,15 @@
 // went to Skip, the types it changed. Nothing has run yet; Compare now runs exactly what the table shows.
 import { useEffect, useRef } from "react";
 import { setColumnView } from "../columns/tableView";
+import { useMutation, useQueryClient } from "@tanstack/react-query";
+import { api } from "../api/client";
 import { useDismissAuto, useRunCompare } from "../compare/actions";
 import type { AutoSummary } from "../compare/types";
 import { useCompareNow } from "../compare/useCompare";
-import { useSetup } from "../setup/api";
+import { errorText, refreshSetup, useSetup, type KeysView } from "../setup/api";
 import { goToSection, setView } from "../shell/view";
 import { Icon } from "../ui/icons";
-import { Button, num } from "../ui/kit";
+import { Button, ErrorNote, num } from "../ui/kit";
 import { focusOn, whenThere } from "./anchor";
 
 let shown = "";                     // the summary whose heading took focus last
@@ -17,6 +19,7 @@ let shown = "";                     // the summary whose heading took focus last
 const secs = new Intl.NumberFormat(undefined, { maximumFractionDigits: 1 });
 
 export function autoHeading(a: AutoSummary): string {
+  if (a.stopped) return "Stopped before a key was found - nothing has run yet";
   if (!a.key.length) return "No key found - nothing has run yet";
   return a.key_unique === false ? "Check the key before comparing - nothing has run yet" : "Ready to compare - nothing has run yet";
 }
@@ -31,6 +34,11 @@ export function AutoPanel() {
   const rev = setup?.ready ? setup.rev : undefined;
   const go = useRunCompare();
   const dismiss = useDismissAuto();
+  const qc = useQueryClient();
+  const use = useMutation({
+    mutationFn: (i: number) => api.send<KeysView>("POST", "/api/setup/keys/use", { picks: [i] }),
+    onSuccess: () => refreshSetup(qc),
+  });
   const h2 = useRef<HTMLHeadingElement>(null);
   const a = st && !st.busy ? st.auto : null;
   const seen = a ? `${a.rev}|${a.seconds}` : "";
@@ -56,9 +64,33 @@ export function AutoPanel() {
             ? <span className="say"><Icon name="alert" size="sm" />{num(a.duplicate_rows)} rows repeat a key value - they are paired in file order</span>
             : <span className="say ok"><Icon name="check" size="sm" />unique on {num(a.distinct_a)} and {num(a.distinct_b)} rows</span>}
         </div>
+      ) : a.stopped ? (
+        <div className="auto-key warn"><span className="eyebrow">Key</span>
+          <span className="say"><Icon name="alert" size="sm" />Auto was stopped during the key search - pick a key, or run Suggest keys with a longer limit.</span></div>
       ) : (
         <div className="auto-key warn"><span className="eyebrow">Key</span>
           <span className="say"><Icon name="alert" size="sm" />No key found - rows will be matched by hashing the compared columns</span></div>
+      )}
+      {a.search_cut && <p className="auto-line">The key search stopped at its time limit - the best it found by then is listed.</p>}
+      {(a.candidates?.length ?? 0) > 1 && (
+        <div className="auto-cands">
+          <span className="eyebrow">Other keys found</span>
+          <ul>
+            {a.candidates!.map((k, i) => {
+              const cols = k.columns.join(" + ");
+              if (cols === a.key.join(" + ")) return null;
+              return (
+                <li key={cols}>
+                  <span className="kn">{cols}</span>
+                  <span className="say">unique in {left}: {k.unique_a ? "yes" : "no"} · unique in {right}: {k.unique_b ? "yes" : "no"}
+                    {k.duplicate_rows > 0 && <> · {num(k.duplicate_rows)} rows repeat</>}</span>
+                  <Button size="sm" aria-label={`Use ${cols} as the key`} disabled={use.isPending} onClick={() => use.mutate(i)}>Use {cols}</Button>
+                </li>
+              );
+            })}
+          </ul>
+          {use.error && <ErrorNote role="alert">{errorText(use.error)}</ErrorNote>}
+        </div>
       )}
       <dl className="auto-facts">
         <Fact label="Pairs" value={a.pairs} small={`${num(a.by_name)} by name, ${num(a.by_similar)} by similar name, ${num(a.by_data)} by data`} />

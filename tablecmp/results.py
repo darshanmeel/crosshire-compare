@@ -13,17 +13,20 @@ from .compare import bucket_columns, have_paired, paired_path, side_labels
 from .outputs import drop_zip, save_target, verdict_of
 from .report import build_report
 from .sources import Side, work_dir
+from .sql import lit
 
 COLUMN_CARDS = 12       # compared columns opened without being asked for - the worst first
 # what each file in the run folder is called on the Downloads tab, in the order it is listed
 DOWNLOAD_LABELS = [("cell_diffs.csv", "Cell differences"), ("left_only.csv", "Rows only in {NA}"),
-                   ("right_only.csv", "Rows only in {NB}"), ("paired.csv", "Paired rows"),
+                   ("right_only.csv", "Rows only in {NB}"), ("left_duplicates.csv", "Duplicate key rows {NA}"),
+                   ("right_duplicates.csv", "Duplicate key rows {NB}"), ("paired.csv", "Paired rows"),
                    ("columns.csv", "Columns"), ("profile.csv", "Profile"), ("summary.csv", "Summary"),
                    ("summary.json", "Settings and result"), ("report.html", "Report"),
-                   ("diff.html", "Engine report"), ("set_aside_left.csv", "Rows set aside in {NA}"),
-                   ("set_aside_right.csv", "Rows set aside in {NB}")]
+                   ("diff.html", "Engine report"), ("results.xlsx", "Excel workbook"),
+                   ("set_aside_left.csv", "Rows set aside in {NA}"), ("set_aside_right.csv", "Rows set aside in {NB}")]
 MIME = {".csv": "text/csv", ".json": "application/json", ".html": "text/html",
-        ".parquet": "application/vnd.apache.parquet", ".zip": "application/zip"}
+        ".parquet": "application/vnd.apache.parquet", ".zip": "application/zip",
+        ".xlsx": "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet"}
 GONE = ("The files of this run are gone - the work folder is swept after `COMPARE_KEEP_HOURS` (24). "
         "Press **Compare** to run it again.")
 SAVE_BLANK = "Type a folder to save into."
@@ -76,6 +79,9 @@ def verdict_parts(run: dict, NA: str, NB: str) -> dict:
         seg += [("identical rows are identical by construction", False)]
     seg += [(" · ", False), (f"{res.only_left:,}", True), (f" only in {NA} · ", False),
             (f"{res.only_right:,}", True), (f" only in {NB}", False)]
+    dups = res.dup_left + res.dup_right
+    if dups:
+        seg += [(" · ", False), (f"{dups:,}", True), (" duplicate-key rows", False)]
     for n, name in ((res.set_aside_left, NA), (res.set_aside_right, NB)):
         if n:
             seg += [(" · ", False), (f"{n:,}", True), (f" row{'s' if n != 1 else ''} set aside in {name}", False)]
@@ -123,6 +129,19 @@ def download_rows(run: dict, NA: str, NB: str) -> list[dict]:
         if p is not None and p.exists():
             out.append({"name": fname, "label": label, "bytes": p.stat().st_size})
     return out
+
+
+def duplicates_source(run: dict, tag: str) -> tuple[str, str] | None:
+    """The run's left_duplicates / right_duplicates file ("left" or "right"): its name and how
+    DuckDB reads it - None when the run wrote none (hash and position runs, older runs)."""
+    stem = f"{run['pair']}__{tag}_duplicates"
+    files = run["files"]
+    p = next((Path(files[n]) for n in (f"{stem}.csv", f"{stem}.parquet")
+              if n in files and Path(files[n]).is_file()), None)
+    if p is None:
+        return None
+    return p.name, (f"read_parquet({lit(str(p))})" if p.suffix == ".parquet"
+                    else f"read_csv({lit(str(p))}, all_varchar=true, quote='\"', escape='\"')")
 
 
 def config_path(run: dict) -> Path | None:
