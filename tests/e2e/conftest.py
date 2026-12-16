@@ -40,6 +40,7 @@ def server(tmp_path_factory):
         "COMPARE_WORK_DIR": str(tmp / "work"),
         "COMPARE_OUT_DIR": str(tmp / "out"),
         "COMPARE_CONNECTIONS": str(tmp / "connections.json"),
+        "COMPARE_SETTINGS": str(tmp / "settings.json"),
         "COMPARE_CONN_SAMPLE": "duckdb:///" + (EX / "sample.duckdb").as_posix(),
         "COMPARE_CONN_FAKE": f"postgresql://u:{FAKE_PW}@nowhere:5432/db",
     })

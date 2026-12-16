@@ -18,7 +18,7 @@ import duckdb
 import pandas as pd
 
 from .sources import Side, source_expr
-from .sql import ident, lit, memory_limit_bytes, scratch
+from .sql import ident, lit, memory_limit_bytes, scratch, space_error
 
 NUMERIC_TYPES = ("INT", "DECIMAL", "NUMERIC", "DOUBLE", "FLOAT", "REAL", "BIGINT",
                  "SMALLINT", "TINYINT", "HUGEINT", "NUMBER")
@@ -323,6 +323,8 @@ def plain_error(exc: Exception, sides: list[tuple[Side, str, str]], specs: list[
     is found on the sides - [(side, "A" or "B", its name)] - and counted there:
     "amount on Left: 208 rows hold ' - ', which is not a number. ..." Else "DuckDB says:" and its
     own message, without the SQL it quotes."""
+    if said := space_error(exc):
+        return said
     m = _NOT_CONVERTED.search(str(exc))
     if not isinstance(exc, duckdb.ConversionException) or not m:
         return f"DuckDB says: {short_error(exc)}"

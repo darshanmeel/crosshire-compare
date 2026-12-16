@@ -1,6 +1,7 @@
 // web/src/sources/testkit.tsx - what the sources tests share (not a test file itself)
 import type { ReactElement } from "react";
 import { render } from "@testing-library/react";
+import { vi } from "vitest";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import type { Meta } from "../api/client";
 import type { SideView, SourcesBody, Tag } from "./types";
@@ -33,4 +34,17 @@ export function mount(ui: ReactElement) {
 export function values(over: Partial<ColumnValues> = {}): ColumnValues {
   return { column: "department", rows: 3000, distinct: 3,
            values: [{ value: "Engineering", n: 1204 }, { value: "Finance", n: 380 }, { value: null, n: 2 }], more: false, ...over };
+}
+
+/** fetch answering each URL from `routes` (a value, or a function of the request), else GET /api/sources with `sources`. */
+export function serve(sources: SourcesBody, routes: Record<string, unknown | ((init?: RequestInit) => Response)> = {}) {
+  const calls: Call[] = [];
+  vi.stubGlobal("fetch", vi.fn(async (url: string, init?: RequestInit) => {
+    calls.push([url, init]);
+    const r = routes[url];
+    if (typeof r === "function") return r(init);
+    if (r !== undefined) return json(r);
+    return url === "/api/sources/folders" ? json([]) : json(sources);
+  }));
+  return calls;
 }

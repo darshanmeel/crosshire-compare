@@ -1,13 +1,12 @@
 /* web/src/columns/columns.css - the pairing board (SPEC §04 / §07). Shared classes (.panel .tbl .sel .seg
    .chip .pill .panel-foot) live in styles.css; only what is particular to this section is here. */
-.cols-wrap.tall { max-height: 640px; overflow-y: auto; }
 .cols-wrap[aria-busy="true"] { opacity: .75; }
-.cols-tbl { min-width: 1180px; table-layout: fixed; }
+.cols-tbl { min-width: 1340px; table-layout: fixed; }
 .cols-tbl.cols-run { min-width: 900px; }
-.cols-tbl .w-role { width: 200px; }
+.cols-tbl .w-role { width: 216px; }
 .cols-tbl .w-col { width: 196px; }
 .cols-tbl .w-swap { width: 36px; padding: 0; }
-.cols-tbl .w-type { width: 108px; }
+.cols-tbl .w-type { width: 250px; }   /* a "timestamp" select and its could-be chip side by side */
 .cols-tbl .w-origin { width: 132px; }
 .cols-tbl .w-case { width: 150px; }
 .cols-tbl .w-more { width: 44px; padding: 0; }
@@ -115,7 +114,52 @@
   #columns > .sec-head .actions .btn { padding: 0 9px; gap: 6px; font-size: 11px; letter-spacing: .04em; }
 }
 
-/* Read as: the other ways a column's values could be read */
-.cols-could { display: flex; flex-wrap: wrap; align-items: center; gap: 2px 6px; margin-top: 4px; font-size: 12px; color: var(--fs-text2); }
-.cols-could .lbl { font-size: 11px; }
-.cols-could button { min-height: 32px; padding: 0 6px; border: 0; background: none; color: var(--fs-accent); font: inherit; cursor: pointer; text-decoration: underline; white-space: nowrap; }
+/* Head, toolbar and foot: Order on the head row; search, filter chips, then the actions, wrapping */
+.cols-sec .sec-head .sub strong { color: var(--fs-text); font-weight: 600; }
+.cols-toolbar { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 12px; }
+.cols-search { display: inline-flex; align-items: center; gap: 6px; min-height: 36px; width: 220px; padding: 0 10px;
+  border: 1px solid var(--fs-border2); border-radius: 999px; background: var(--fs-panel); color: var(--fs-text3); }
+.cols-search:focus-within { outline: 2px solid var(--fs-accent); outline-offset: 2px; }
+.cols-search input { flex: 1; min-width: 0; min-height: 34px; border: 0; outline: 0; background: transparent; color: var(--fs-text);
+  font-family: var(--font-sans); font-size: 13px; }
+.cols-chips { display: flex; flex-wrap: wrap; gap: 6px; }
+.cols-chip { height: 36px; background: var(--fs-surface2); border-color: var(--fs-line); font-weight: 400; white-space: nowrap; }
+.cols-chip .c { font-family: var(--font-mono); font-size: 12px; font-variant-numeric: tabular-nums; color: var(--fs-text2); }
+.cols-chip[aria-pressed="true"] { background: var(--fs-accent-bg); border-color: var(--fs-accent-edge); box-shadow: inset 0 0 0 1px var(--fs-accent-edge);
+  color: var(--fs-text); font-weight: 500; }
+.cols-chip[aria-pressed="true"] .c { color: var(--fs-text); opacity: 1; }
+.cols-chip-dot, .cols-dot i { display: block; width: 8px; height: 8px; border-radius: 50%; background: var(--fs-warn-dot); flex: none; }
+.cols-acts { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; margin-left: auto; }
+.cols-acts .menu-pop { display: flex; flex-direction: column; gap: 6px; padding: 8px; }
+.cols-acts .menu-pop > .btn { justify-content: flex-start; }
+
+.cols-tbl td:first-child { white-space: nowrap; }
+.cols-tbl td:first-child .seg { display: inline-flex; vertical-align: middle; }
+.cols-dot { display: inline-flex; vertical-align: middle; margin-left: 8px; }
+
+.cols-empty { margin: 0; padding: 14px 20px; font-size: 13px; color: var(--fs-text2); }
+.cols-foot .cols-shown { font-variant-numeric: tabular-nums; color: var(--fs-text2); }
+.cols-nokey { display: inline-flex; align-items: center; gap: 4px; }
+
+/* Read as: the type, a sparkle where Auto set it, and the other ways behind one chip */
+.cols-readas { white-space: nowrap; }
+.cols-readas > * { vertical-align: middle; }
+.cols-tbl td.cols-readas { overflow: visible; }
+.cols-tbl .cols-readas .sel.type { width: 112px; }
+.cols-auto { margin-left: 4px; color: var(--fs-accent); }
+.cols-could { position: relative; display: inline-block; margin-left: 4px; }
+.cols-could-chip { display: inline-flex; align-items: center; gap: 4px; min-height: 32px; padding: 0 8px; border: 1px dashed var(--fs-warn);
+  border-radius: 999px; background: var(--fs-warn-bg); color: var(--fs-text); font-family: var(--font-mono); font-size: 12px; cursor: pointer; white-space: nowrap; }
+.cols-could-chip[aria-expanded="true"] { border-style: solid; }
+.cols-could-pop { position: fixed; z-index: 30; display: flex; flex-direction: column; gap: 2px; min-width: 200px;
+  padding: 6px; border: 1px solid var(--fs-line); border-radius: var(--r-sm); background: var(--fs-panel); box-shadow: var(--fs-shadow-lg); }
+.cols-could-pop button { min-height: 32px; padding: 0 8px; border: 0; border-radius: var(--r-sm); background: transparent; color: var(--fs-text);
+  font-family: var(--font-mono); font-size: 12px; text-align: left; cursor: pointer; white-space: nowrap; }
+.cols-could-pop button:hover { background: var(--fs-accent-subtle); color: var(--fs-accent); }
+.cols-could-pop button:disabled { color: var(--fs-text4); cursor: default; }
+
+@media (max-width: 600px) {
+  .cols-search { width: 100%; }
+  .cols-acts { margin-left: 0; }
+  #columns > .sec-head .cols-order { width: 100%; }
+}

@@ -3,7 +3,7 @@ import { screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { vi } from "vitest";
 import { SideCard } from "./SideCard";
-import { SourcesSection } from "./SourcesSection";
+import { SourcesCards } from "./SourcesSection";
 import { getView } from "../shell/view";
 import { getForm, setForm } from "./formStore";
 import { body, json, META, mount, view, type Call } from "./testkit";
@@ -65,7 +65,7 @@ test("Same SQL as A copies A's connection, SQL and cap to B", async () => {
   expect(screen.getByLabelText("SQL")).toHaveValue("SELECT 1");
 });
 
-test("each card's foot says what was read, warns of two sides of one name, and previews its first rows inline", async () => {
+test("each compact card says what was read, warns of two sides of one name, and previews its first rows in a drawer", async () => {
   const a = view("A", { loaded: true, name: "SAMPLE", is_database: true, conn: "SAMPLE", origin: "DuckDB file · hr.employees", rows: 3000, columns: ["emp_id", "first_name"] });
   const b = view("B", { loaded: true, name: "SAMPLE", is_database: true, conn: "SAMPLE", origin: "DuckDB file · payroll.employees", rows: 2985, columns: ["emp_id", "first_name"],
                         notes: [{ tone: "warning", text: "The fetch returned no rows." }] });
@@ -73,31 +73,31 @@ test("each card's foot says what was read, warns of two sides of one name, and p
     ? json({ columns: ["emp_id", "first_name"], rows: [["E1", "Omar"], ["E2", null]] })
     : url === "/api/connections" ? json([])
     : json(body({ sides: { A: a, B: b, P: view("P") } }))));
-  mount(<SourcesSection meta={META} />);
+  mount(<SourcesCards meta={META} />);
   const A = await screen.findByRole("region", { name: "File A" });
   const B = screen.getByRole("region", { name: "File B" });
-  expect(await within(A).findByText("hr.employees")).toBeInTheDocument();           // the table first, the connection last
-  expect(within(A).getByText("· 3,000 rows × 2 columns · SAMPLE · DuckDB file")).toBeInTheDocument();
-  expect(within(A).getByText("emp_id, first_name")).toBeInTheDocument();
+  expect(await within(A).findByText("hr.employees")).toBeInTheDocument();           // the table, then the counts, then the connection
+  expect(within(A).getByText("3,000 rows × 2 columns")).toBeInTheDocument();
+  expect(within(A).getByText("SAMPLE · DuckDB file")).toBeInTheDocument();
   expect(within(A).getByText("Both sides are called SAMPLE")).toBeInTheDocument();
+  expect(within(B).queryByText("The fetch returned no rows.")).toBeNull();          // behind its chip
+  await userEvent.click(within(B).getByRole("button", { name: "1 warning" }));
   expect(within(B).getByText("The fetch returned no rows.")).toBeInTheDocument();
-  expect(screen.getByText("CSV, JSON, Parquet, Excel or a database table on either side")).toBeInTheDocument();
-  const toggle = within(A).getByRole("button", { name: "Preview 10 rows" });
-  expect(toggle).toHaveAttribute("aria-expanded", "false");
-  await userEvent.click(toggle);
-  expect(toggle).toHaveAttribute("aria-expanded", "true");
-  expect(await within(A).findByText("Omar")).toBeInTheDocument();
-  expect(within(B).queryByText("Omar")).toBeNull();                  // only the side asked
-  await userEvent.click(toggle);
-  expect(within(A).queryByText("Omar")).toBeNull();
+  const preview = within(A).getByRole("button", { name: "Preview 10 rows" });
+  await userEvent.click(preview);
+  const drawer = await screen.findByRole("dialog", { name: "Preview of SAMPLE" });
+  expect(await within(drawer).findByText("Omar")).toBeInTheDocument();
+  expect(within(B).queryByRole("dialog")).toBeNull();                               // only the side asked
+  await userEvent.click(within(drawer).getByRole("button", { name: "Close" }));
+  expect(screen.queryByRole("dialog")).toBeNull();
+  expect(preview).toHaveFocus();
 });
 
 test("Manage opens the Connections drawer, also when there is no connection yet; the table-vs-query note can be dismissed", async () => {
   vi.stubGlobal("fetch", vi.fn(async (url: string) =>
     url === "/api/connections" ? json([]) : json(body())));
   setForm("B", { how: "database" });
-  mount(<SourcesSection meta={META} />);
-  expect(screen.getByText("load both sides to continue")).toBeInTheDocument();
+  mount(<SourcesCards meta={META} />);
   const B = await screen.findByRole("region", { name: "File B" });
   expect(await within(B).findByText(/No database connections yet/)).toBeInTheDocument();
   await userEvent.click(within(B).getByRole("button", { name: "Manage" }));

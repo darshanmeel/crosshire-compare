@@ -7,7 +7,7 @@ import { getForm, setForm } from "./formStore";
 import { secs } from "./loadTime";
 import { SideCard } from "./SideCard";
 import { SideLine } from "./SideLine";
-import { ProfileSource, SourcesSection } from "./SourcesSection";
+import { ProfileSource, SourcesCards } from "./SourcesSection";
 import { body, json, META, mount, view, type Call } from "./testkit";
 
 test("secs rounds before it splits off the minutes", () => {
@@ -28,7 +28,7 @@ test("an empty card: region, Name, Not loaded, the source radios, and Load only 
   const A = screen.getByRole("region", { name: "File A" });
   expect(within(A).getByLabelText("Name")).toHaveValue("Left");
   expect(within(A).getByRole("status")).toHaveTextContent("Not loaded");
-  const choice = within(A).getByRole("radiogroup", { name: "Source for A" });
+  const choice = within(A).getByRole("radiogroup", { name: "Source of Left" });
   expect(within(choice).getAllByRole("radio").map((r) => r.closest("label")!.textContent)).toEqual(["Upload", "Path on disk", "Database"]);
   expect(within(A).getByRole("radio", { name: "Upload" })).toBeChecked();
   expect(within(A).getByLabelText("CSV, JSON, Parquet or Excel file")).toBeInTheDocument();          // the dropzone's file input
@@ -86,7 +86,7 @@ test("Rows to read and Advanced open inside the card, and what they hold goes wi
   expect(sent).toMatchObject({ how: "path", path: "D:/x/hr.csv", where: "salary > 0", limit: 1000, column_names: "a, b", snapshot: false });
 });
 
-test("once loaded, Load moves to the foot; a changed choice brings it back with a line saying so", async () => {
+test("once loaded the card is compact; Load again sits in its details, and a changed choice says so there and as a chip", async () => {
   let loaded = false;
   vi.stubGlobal("fetch", vi.fn(async (url: string) => {
     if (url === "/api/sources/A/schema") return json({ ...SCHEMA, columns: [{ name: "emp_id", type: "VARCHAR" }, { name: "first_name", type: "VARCHAR" }] });
@@ -99,13 +99,22 @@ test("once loaded, Load moves to the foot; a changed choice brings it back with 
   await userEvent.click(await screen.findByRole("button", { name: "Load A" }));
   await waitFor(() => expect(screen.getByRole("status")).toHaveTextContent(/^Loaded · /));
   expect(screen.queryByText("The choices above changed since the last Load")).toBeNull();
-  expect(screen.queryByRole("button", { name: "Load A" })).toBeNull();          // the foot is two quiet lines
-  await userEvent.click(screen.getByRole("button", { name: "Advanced" }));      // Load A again sits under Advanced
-  expect(within(screen.getByRole("group", { name: "Advanced" })).getByRole("button", { name: "Load A" })).toHaveTextContent("Load A again");
+  expect(screen.queryByRole("button", { name: "Load A" })).toBeNull();          // four quiet lines
+  expect(screen.queryByLabelText("Delimiter")).toBeNull();
+  const details = screen.getByRole("button", { name: "Show details" });
+  await userEvent.click(details);
+  expect(details).toHaveAttribute("aria-expanded", "true");
+  expect(details).toHaveTextContent("Hide details");
+  expect(screen.getByRole("button", { name: "Load A" })).toHaveTextContent("Load A again");
   await userEvent.clear(screen.getByLabelText("Delimiter"));
   await userEvent.type(screen.getByLabelText("Delimiter"), ";");
   expect(screen.getByText("The choices above changed since the last Load")).toBeInTheDocument();
-  expect(screen.getByRole("button", { name: "Load A" }).closest(".card-foot")).toBeNull();
+  expect(screen.getByRole("button", { name: "Load A" })).toHaveTextContent(/^Load A$/);
+  await userEvent.click(details);                                                // closed: the chip says it instead
+  expect(screen.queryByLabelText("Delimiter")).toBeNull();
+  await userEvent.click(screen.getByRole("button", { name: "changed - Load again" }));
+  expect(screen.getByLabelText("Delimiter")).toHaveValue(";");
+  expect(screen.queryByRole("button", { name: "changed - Load again" })).toBeNull();
 });
 
 test("a Load the server refuses turns the pill to Error and says why", async () => {
@@ -177,7 +186,7 @@ test("while a run is going the sides collapse to one line each, keeping their re
     url === "/api/compare" ? json({ busy: true }) : json(body({ sides: { A: HR, B, P: view("P") } }))));
   setForm("A", { name: "HR" });
   setForm("B", { name: "Payroll" });
-  mount(<SourcesSection meta={META} />);
+  mount(<SourcesCards meta={META} />);
   await waitFor(() => expect(screen.getByRole("region", { name: "File A" })).toHaveClass("side-line"));
   const A = screen.getByRole("region", { name: "File A" });
   expect(within(A).getByText("HR")).toBeInTheDocument();
@@ -201,6 +210,7 @@ test("a side the server already holds fills an untouched form: its name, its sou
   mount(<SideCard tag="A" meta={META} />);
   const A = screen.getByRole("region", { name: "File A" });
   await waitFor(() => expect(within(A).getByLabelText("Name")).toHaveValue("HR"));
+  await userEvent.click(within(A).getByRole("button", { name: "Show details" }));
   expect(within(A).getByRole("radio", { name: "Path on disk" })).toBeChecked();
   expect(within(A).queryByLabelText("Delimiter")).toBeNull();
 });
@@ -236,6 +246,7 @@ test("a database side the server already holds seeds Database and its connection
     url === "/api/connections" ? json([]) : json(body({ sides: { A: DB, B: view("B"), P: view("P") } }))));
   mount(<SideCard tag="A" meta={META} />);
   await waitFor(() => expect(getForm("A")).toMatchObject({ name: "hr.employees", how: "database", connection: "sample" }));
+  await userEvent.click(await screen.findByRole("button", { name: "Show details" }));
   expect(screen.getByRole("radio", { name: "Database" })).toBeChecked();
 });
 
@@ -245,6 +256,7 @@ test("a side loaded from its upload shows one line - the file, uploaded, Replace
     url === "/api/sources/A/schema" ? json(SCHEMA) : json(body({ sides: { A: up, B: view("B"), P: view("P") } }))));
   mount(<SideCard tag="A" meta={META} />);
   const A = screen.getByRole("region", { name: "File A" });
+  await userEvent.click(await within(A).findByRole("button", { name: "Show details" }));
   const replace = await within(A).findByRole("button", { name: "Replace file" });
   expect(within(A).getByText("uploaded")).toBeInTheDocument();
   expect(within(A).queryByText("Drop a CSV, JSON, Parquet or Excel file")).toBeNull();

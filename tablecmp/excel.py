@@ -487,7 +487,7 @@ def _write(path: str, sheet: str, rng: tuple, header: bool, stop_at_blank: bool,
                        if len(parts) > 1 else f"read_parquet({lit(str(parts[0]))})")
                 sel = ", ".join((f"{ident(f'c{i}')}" if i < have else "NULL::VARCHAR") + f" AS {ident(n)}"
                                 for i, n in enumerate(names))
-                con.execute(f"COPY (SELECT {sel} FROM {src}) TO {lit(str(tmp))} (FORMAT PARQUET)")
+                con.execute(f"COPY (SELECT {sel} FROM {src}) TO {lit(str(tmp))} (FORMAT PARQUET, COMPRESSION zstd)")
             else:                                 # a header and no rows
                 sel = ", ".join(f"NULL::VARCHAR AS {ident(n)}" for n in names)
                 con.execute(f"COPY (SELECT {sel} WHERE false) TO {lit(str(tmp))} (FORMAT PARQUET)")

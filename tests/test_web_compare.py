@@ -53,7 +53,7 @@ def test_the_gates_before_a_run(c):
     assert state(c)["names"] == ["HR", "Right"]
 
 
-def test_auto_works_it_out_and_compares(c):
+def test_auto_works_it_out_and_compare_runs_on_it(c):
     s = auto_run(c)
     run = s["run"]
     ws = ws_of(c)
@@ -68,7 +68,7 @@ def test_auto_works_it_out_and_compares(c):
     kinds = [e["kind"] for e in log]
     assert kinds.index("Auto") < kinds.index("Auto decisions") < kinds.index("Compare")
     auto = log[kinds.index("Auto")]
-    assert auto["label"].startswith("Worked out in ") and auto["label"].endswith(f"key: {COUNTS['key']} - comparing now")
+    assert auto["label"].startswith("Worked out in ") and auto["label"].endswith(f"key: {COUNTS['key']} - ready to compare")
     assert log[kinds.index("Compare")]["label"].startswith("Compared in ")
     assert ws.data["cmap_rev"] >= 1 and ws.data["auto_notes"]               # put_table: a new version of the table
     folder, pair = Path(ws.data["result"]["folder"]), run["pair"]
@@ -185,3 +185,55 @@ def test_a_config_loads_both_sides_and_compares(c):
     assert wait(c, newest(c, "Compare"))["state"] == "done"
     s = state(c)
     assert s["names"] == ["HR", "PR"] and s["run"]["pair"] == "HR_compare_PR" and s["stale"] is False
+
+
+# ---- Auto stops and says what it settled on --------------------------------------------------
+def _auto(c):
+    e = wait(c, c.post("/api/auto", headers=W).json())
+    assert e["state"] == "done", e
+    return state(c)
+
+
+def test_auto_stops_before_comparing_and_says_what_it_settled_on(c):
+    load_pair(c)
+    seed_table(c)
+    held = compare(c)
+    assert held["state"] == "done"
+    before = ws_of(c).data["result"]
+    s = _auto(c)
+    assert ws_of(c).data["result"] is before                              # the held result is unchanged
+    assert [e["kind"] for e in c.get("/api/log").json()["entries"]].count("Compare") == 1
+    a, setup = s["auto"], c.get("/api/setup").json()
+    assert a["key"] == [COUNTS["key"]] and a["key_unique"] is True and a["duplicate_rows"] == 0
+    sides = c.get("/api/sources").json()["sides"]
+    assert (a["distinct_a"], a["distinct_b"]) == (sides["A"]["rows"], sides["B"]["rows"])
+    assert (a["pairs"], a["only_a"], a["only_b"]) == (setup["pairs"], len(setup["only_a"]), len(setup["only_b"]))
+    assert a["by_name"] + a["by_similar"] + a["by_data"] == a["pairs"]
+    assert a["rev"] == setup["rev"] and a["seconds"] >= 0 and a["steps_added"] >= 0
+    # hire_date reads as a date from the schema already; active is text there and Auto reads it as boolean
+    assert a["types_changed"] == [{"column": "active", "from": "text", "to": "boolean"}]
+
+
+def test_dismiss_a_new_load_and_a_compare_drop_what_auto_settled_on(c):
+    load_pair(c)
+    assert state(c)["auto"] is None
+    assert _auto(c)["auto"] is not None
+    r = c.delete("/api/auto", headers=W)
+    assert r.status_code == 200 and r.json()["auto"] is None and state(c)["auto"] is None
+    assert _auto(c)["auto"] is not None
+    assert compare(c)["state"] == "done" and state(c)["auto"] is None
+    assert _auto(c)["auto"] is not None
+    r = c.post("/api/sources/B/load", json={"how": "path", "path": str(EX / "hr_employees.csv"), "name": "Right"}, headers=W)
+    assert r.status_code == 200, r.text
+    c.get("/api/setup")                                                   # the new pair's table is built on read
+    assert state(c)["auto"] is None
+
+
+def test_auto_on_a_key_that_repeats_says_how_many_rows_repeat(c, tmp_path):
+    rows = "id,city\n1,Paris\n1,Paris\n2,Rome\n3,Oslo\n3,Oslo\n4,Lima\n"
+    for tag, name in (("A", "left.csv"), ("B", "right.csv")):
+        (tmp_path / name).write_text(rows, encoding="utf-8")
+        r = c.post(f"/api/sources/{tag}/load", json={"how": "path", "path": str(tmp_path / name), "name": tag}, headers=W)
+        assert r.status_code == 200, r.text
+    a = _auto(c)["auto"]
+    assert a["key"] and a["key_unique"] is False and a["duplicate_rows"] > 0

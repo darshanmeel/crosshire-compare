@@ -75,6 +75,7 @@ hr { border: 0; border-top: 1px solid var(--fs-border); margin: 4px 0; }
 /* page */
 .page { max-width: 1384px; margin: 0 auto; padding: 24px 28px 56px; display: flex; flex-direction: column; gap: 24px; }
 .page.tight { gap: 20px; }
+.page:has(> .wb) { padding-bottom: 0; }      /* the workbench's Compare bar sits on the viewport's bottom edge */
 .sec { display: flex; flex-direction: column; gap: 12px; scroll-margin-top: 16px; }
 .sec-head { display: flex; align-items: center; gap: 12px; flex-wrap: wrap; }
 .sec-head h2 { margin: 0; font-size: 17px; font-weight: 600; color: var(--fs-text); }
@@ -421,10 +422,15 @@ pre.cmd:focus-visible { outline: 2px solid var(--fs-accent); outline-offset: 2px
 :root[data-fs-mode="dark"] pre.cmd { background: var(--fs-bg); color: var(--fs-text); border: 1px solid var(--fs-line); }
 .sr-only { position: absolute; width: 1px; height: 1px; padding: 0; margin: -1px; overflow: hidden; clip: rect(0 0 0 0); white-space: nowrap; border: 0; }
 .ops button { color: var(--fs-text); }
-.engine-limits { flex: 1 1 100%; display: flex; flex-wrap: wrap; align-items: center; gap: 12px 20px; padding-top: 12px; border-top: 1px solid var(--fs-line); }
+.engine-limits { flex: 1 1 100%; display: flex; flex-wrap: wrap; align-items: center; gap: 12px 20px; padding-bottom: 12px; border-bottom: 1px solid var(--fs-line); }
 .engine-limits .runset-rows { display: inline-flex; align-items: center; gap: 10px; font-size: 13px; color: var(--fs-text2); }
 .engine-limits input { width: 96px; height: 32px; text-align: right; }
 .engine-limits .runset-help { flex: 1 1 260px; }
+.engine-limits .work-dir { flex-wrap: wrap; max-width: 100%; }
+.engine-limits .work-dir input { width: min(420px, 100%); text-align: left; }
+.engine-limits .work-dir { flex: 1 1 100%; }
+.engine-limits .work-dir label { display: inline-flex; align-items: center; gap: 6px; }
+.engine-limits .env-set { color: var(--fs-text2); }
 
 /* InfoTip: a quiet "i" with a 36 px hit area; its text shows on hover and, pressed, as a line of its own */
 .info-btn { display: inline-grid; place-items: center; width: 36px; height: 36px; margin: -10px -8px; padding: 0; border: 0; border-radius: 50%;

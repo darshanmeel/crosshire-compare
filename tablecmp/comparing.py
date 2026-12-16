@@ -6,7 +6,7 @@ phase 3's (setup.py, keying.py)."""
 from __future__ import annotations
 
 import time
-from dataclasses import asdict, dataclass
+from dataclasses import asdict, dataclass, field
 from pathlib import Path
 from typing import Callable
 
@@ -14,12 +14,12 @@ import duckdb
 import pandas as pd
 
 from .auto import auto_configure
-from .columns import specs_from
+from .columns import build_table, specs_from
 from .compare import build_filters, column_rules, discard_run, run_comparison
 from .keying import profile_key_for
 from .outputs import pair_name, table_formats, verdict_of, write_parquet_copies, write_summary
 from .report import build_report
-from .setup import Setup
+from .setup import Setup, setup_of
 from .sources import Side
 from .values import ColSpec, ReadOptions, plain_error
 
@@ -206,11 +206,14 @@ class AutoDone:
     profile: tuple[str, dict] | None        # (profile key, profile) when one fed the key search
     key_formats: tuple | None               # (key columns, [(Fix, applied?)]) for the Key section
     seconds: float
+    key: dict | None = None                 # the chosen key's figures from the key search, None with no key
+    types_changed: list[dict] = field(default_factory=list)    # {column, from, to}: paired rows Auto retyped
+    steps_added: int = 0                    # paired columns with a step on either side
 
     @property
     def label(self) -> str:
         return (f"Worked out in {self.seconds:.1f}s - key: "
-                + (" + ".join(self.chosen) if self.chosen else "none, hashing") + " - comparing now")
+                + (" + ".join(self.chosen) if self.chosen else "none, hashing") + " - ready to compare")
 
 
 def key_formats_of(fixes: list) -> tuple | None:
@@ -231,7 +234,47 @@ def run_auto(A: Side, B: Side, NA: str, NB: str, opts: ReadOptions, say: Callabl
     `before`, the profile held while it is current, reused for the key search."""
     t0 = time.perf_counter()
     fixes: list = []
+    key: dict = {}
     new_map, notes, chosen, made = auto_configure(A, B, NA, NB, opts, say, profile=before,
-                                                  want_profile=want_profile, found_fixes=fixes)
+                                                  want_profile=want_profile, found_fixes=fixes, found_key=key)
     prof = (profile_key_for(A, B, specs_from(new_map), opts), made) if made is not None else None
-    return AutoDone(new_map, notes, chosen, prof, key_formats_of(fixes), time.perf_counter() - t0)
+    specs = setup_of(new_map).specs
+    return AutoDone(new_map, notes, chosen, prof, key_formats_of(fixes), time.perf_counter() - t0,
+                    key=key or None, types_changed=types_changed(build_table(A, B), new_map),
+                    steps_added=sum(1 for sp in specs if sp.a_steps or sp.b_steps))
+
+
+def _paired(cmap: pd.DataFrame) -> pd.DataFrame:
+    return cmap[(cmap["A column"] != "") & (cmap["B column"] != "")]
+
+
+def types_changed(before: pd.DataFrame, after: pd.DataFrame) -> list[dict]:
+    """Paired rows whose Type Auto changed from the one the schemas give: {column, from, to}. A pair
+    Auto made by data is held against its A column's row in the schema-only table."""
+    by_pair = {(r["A column"], r["B column"]): r["Type"] for _, r in before.iterrows()}
+    by_a = {r["A column"]: r["Type"] for _, r in before.iterrows() if r["A column"]}
+    out = []
+    for _, r in _paired(after).iterrows():
+        was = by_pair.get((r["A column"], r["B column"]), by_a.get(r["A column"], ""))
+        if was and was != r["Type"]:
+            out.append({"column": r["Common name"], "from": was, "to": r["Type"]})
+    return out
+
+
+def auto_summary(done: AutoDone, cmap: pd.DataFrame, rev: str) -> dict:
+    """What Auto settled on, for the page's Auto panel: the key and its figures, the pairs and how
+    they were made, the one-sided columns, the types changed and the steps added. `cmap` is the
+    table Auto put in place, `rev` the setup's version right after."""
+    paired = _paired(cmap)
+    by = paired["Matched by"]
+    s = setup_of(cmap)
+    key = done.key or {}
+    keyed = bool(done.chosen)
+    unique = bool(key.get("unique")) if keyed else None
+    return {"seconds": round(done.seconds, 1), "rev": rev, "key": list(done.chosen),
+            "key_unique": unique, "duplicate_rows": int(key.get("duplicate_rows", 0)) if keyed and not unique else 0,
+            "distinct_a": int(key.get("distinct_a", 0)) if keyed else 0, "distinct_b": int(key.get("distinct_b", 0)) if keyed else 0,
+            "pairs": len(s.specs), "by_name": int((by == "name").sum()),
+            "by_similar": int(by.isin(["similar name", "guess - check"]).sum()), "by_data": int((by == "data").sum()),
+            "only_a": len(s.only_a), "only_b": len(s.only_b),
+            "types_changed": list(done.types_changed), "steps_added": done.steps_added}

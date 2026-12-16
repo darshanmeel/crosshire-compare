@@ -36,12 +36,16 @@ test("a CSV's quote is the read choice under Advanced and is sent with Load; row
   expect(sent).toMatchObject({ quote: "'", bad_rows: "set_aside" });
 });
 
-test("the rows set aside: the line under the file, and the rows a page at a time with a download", async () => {
+test("the rows set aside: a chip on the card, then the line and the rows a page at a time with a download", async () => {
   const calls = stub();
   mount(<SideCard tag="A" meta={META} />);
-  expect(await screen.findByText("12 rows set aside - 7 with 49 fields, 5 with 51 (the header has 50)")).toBeInTheDocument();
+  const chip = await screen.findByRole("button", { name: "12 rows set aside" });       // the compact card's chip opens them
+  expect(screen.queryByText("12 rows set aside - 7 with 49 fields, 5 with 51 (the header has 50)")).toBeNull();
+  await userEvent.click(chip);
+  expect(chip).toHaveAttribute("aria-expanded", "true");
+  expect(screen.getByText("12 rows set aside - 7 with 49 fields, 5 with 51 (the header has 50)")).toBeInTheDocument();
   expect(screen.getByRole("link", { name: "Download them (CSV)" })).toHaveAttribute("href", "/api/sources/A/set-aside.csv");
-  await userEvent.click(screen.getByRole("button", { name: "Show the rows set aside" }));
+  expect(screen.getByRole("button", { name: "Show the rows set aside" })).toHaveAttribute("aria-expanded", "true");
   const table = await screen.findByRole("table", { name: "Rows set aside" });
   expect(await screen.findByText("row 3,a,b")).toBeInTheDocument();
   expect(table.querySelectorAll("tbody tr")).toHaveLength(2);

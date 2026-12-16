@@ -1,7 +1,7 @@
 # tests/webkit.py
 """What the compare, results and downloads API tests share - not a test file itself: a client on
 a fresh work folder, a job waited for, the sample pair loaded, a column table seeded, a run made
-by Auto."""
+from Auto's table."""
 import time
 
 import pytest
@@ -65,10 +65,10 @@ def compare(c):
 
 
 def auto_run(c):
-    """Both sides loaded, Auto pressed, and the Compare it starts waited for - the state after it."""
+    """Both sides loaded, Auto pressed, then Compare pressed on what it settled on - the state after it."""
     load_pair(c)
     e = wait(c, c.post("/api/auto", headers=W).json())
     assert e["state"] == "done", e
-    done = wait(c, newest(c, "Compare"))
+    done = compare(c)
     assert done["state"] == "done", done
     return state(c)

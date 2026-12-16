@@ -58,7 +58,8 @@ test("a loaded Excel side says its sheet and range in the loaded line, and the f
       : json(body({ sides: { A: XV, B: view("B"), P: view("P") } }))));
   setForm("A", { how: "path", path: "D:/x/hr.xlsx", cell_range: "B4:H500", name: "HR" });
   mount(<SideCard tag="A" meta={META} />);
-  expect(await screen.findByText("· 3,000 rows × 2 columns · sheet Cover · B4:H500")).toBeInTheDocument();
+  expect(await screen.findByText("3,000 rows × 2 columns")).toBeInTheDocument();
+  expect(await screen.findByText("sheet Cover · B4:H500 · header")).toBeInTheDocument();
 });
 
 test("the Profile page's compact card keeps the Excel boxes under Advanced", async () => {

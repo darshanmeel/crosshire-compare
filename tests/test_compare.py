@@ -329,6 +329,10 @@ def test_the_engine_report_says_which_side_is_left_and_which_is_right(tmp_path, 
     run = run_comparison(A, B, cfg, ReadOptions(tokens=("NULL", ""), trim=True), "sig")
     html = (run["folder"] / "A_Trades_compare_B_Trades__diff.html").read_text(encoding="utf-8")
     assert "duckdb://" not in html
+    # the engine's working tables are gone once its files are written; the sides stay
+    names = {r[0] for r in run["con"].execute("SELECT table_name FROM duckdb_tables() UNION ALL "
+                                              "SELECT view_name FROM duckdb_views() WHERE NOT internal").fetchall()}
+    assert {"src_a", "src_b"} <= names and not any(n.startswith("__") for n in names)
     assert ("Left = <b>A_Trades</b> &middot; trades_a.csv" in html
             and "Right = <b>B_&lt;Trades&gt;</b> &middot; trades_b.csv" in html)
     run["con"].close()

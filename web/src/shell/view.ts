@@ -8,7 +8,7 @@ export type View = "setup" | "values" | "rows" | "results" | "log" | "config";
 export type ResultsTab = "summary" | "rows" | "onesided" | "aside" | "report" | "downloads";
 export type ViewState = {
   view: View; drawer: "connections" | null; tab: ResultsTab; pair: number; column: string | null;
-  anchor: string | null;     // a section of the setup to scroll to once it is drawn: "sources" | "columns" | "rows"
+  anchor: string | null;     // a section to open and scroll to once drawn: "sources" | "columns" | "rows" | "run-settings" | "rows-run"
 };
 
 const START: ViewState = { view: "setup", drawer: null, tab: "summary", pair: 0, column: null, anchor: null };
@@ -36,7 +36,14 @@ export function toggleLog() {
 export function logOrigin(): View { return beforeLog; }
 
 /** Back to the setup with one section in view: the rail's steps and the editors' Back buttons. */
-export function goToSection(anchor: "sources" | "columns" | "rows") { setView({ view: "setup", anchor }); }
+export function goToSection(anchor: "sources" | "columns" | "rows" | "run-settings") { setView({ view: "setup", anchor }); }
+
+/** The Compare bar's Run settings and "Change the work folder": the Run settings in view, focus on #work-folder.
+ * On the Rows page its own Run settings card; anywhere else the setup's Run settings disclosure. */
+export function openRunSettings() {
+  if (state.view === "rows") setView({ anchor: "rows-run" });
+  else setView({ view: "setup", anchor: "run-settings" });
+}
 
 export function useView(): ViewState {
   return useSyncExternalStore((cb) => { subs.add(cb); return () => { subs.delete(cb); }; }, () => state);

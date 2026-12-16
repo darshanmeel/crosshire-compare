@@ -15,7 +15,8 @@ ROOT = Path(__file__).resolve().parent.parent
 
 def _cli(tmp_path, *args):
     env = {**os.environ, "PYTHONIOENCODING": "cp1252", "PYTHONUTF8": "0",
-           "COMPARE_WORK_DIR": str(tmp_path / "work"), "PYTHONPATH": str(ROOT)}
+           "COMPARE_WORK_DIR": str(tmp_path / "work"),
+           "COMPARE_SETTINGS": str(tmp_path / "settings.json"), "PYTHONPATH": str(ROOT)}
     return subprocess.run([sys.executable, "-m", "tablecmp.run", *args], cwd=tmp_path, env=env,
                           capture_output=True, timeout=300)
 

@@ -1,6 +1,7 @@
-// web/src/keys/RunSettingsCard.tsx - "Run settings" (SPEC §06): Re-run on every change, Rows to display
-// per section, Profile both sides first and Tables as - the compare settings (PUT /api/compare/settings) -
-// and DuckDB's memory and disk limits.
+// web/src/keys/RunSettingsCard.tsx - "Run settings": the work folder and DuckDB's memory and disk limits
+// first (EngineLimits), then Re-run on every change, Profile both sides first, Rows to display per section
+// and Tables as - the compare settings (PUT /api/compare/settings). The setup's Run settings disclosure
+// and the Rows page's Run settings card both hold it.
 import { useId } from "react";
 import { useQueryClient } from "@tanstack/react-query";
 import { AUTO_PROFILE_HELP, RERUN_HELP } from "../compare/types";
@@ -19,13 +20,14 @@ export function RunSettingsCard() {
   const save = useSaveSettings();
   const qc = useQueryClient();
   const set = st?.settings;
-  if (!set) return null;
+  if (!set) return <div className="card runset"><EngineLimits /></div>;
   const commitRows = (v: string) => {
     const n = roundRows(v);
     if (n !== set.display_rows) save.mutate({ display_rows: n });
   };
   return (
     <div className="card runset">
+      <EngineLimits />
       <label className="check" title={RERUN_HELP}>
         <input type="checkbox" checked={set.auto_rerun} onChange={(e) => save.mutate({ auto_rerun: e.target.checked })} />
         Re-run on every change
@@ -54,7 +56,6 @@ export function RunSettingsCard() {
         ))}
       </span>
       <span className="caption runset-help">Profile both sides first runs with Auto - minutes on a big pair. Downloads always hold every row.</span>
-      <EngineLimits />
     </div>
   );
 }

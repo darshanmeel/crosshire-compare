@@ -576,7 +576,7 @@ def drop_derived(side: Side, name: str) -> None:
 def snapshot(side: Side, path: str) -> None:
     """Read the CSV once with its cut and keep the rows as Parquet."""
     con = scratch(ordered=True)
-    con.execute(f"COPY ({select_sql(side)}) TO {lit(path)} (FORMAT PARQUET)")
+    con.execute(f"COPY ({select_sql(side)}) TO {lit(path)} (FORMAT PARQUET, COMPRESSION zstd)")
     side.cache_path = path
 
 
@@ -692,11 +692,31 @@ def slug(text: str) -> str:
     return re.sub(r"[^A-Za-z0-9]+", "_", str(text)).strip("_")
 
 
-def work_dir() -> Path:
-    """Where fetches, snapshots and run folders go: COMPARE_WORK_DIR or the temp folder."""
+APP_DIR = Path(__file__).resolve().parents[1]       # the folder holding compare_app.py
+
+
+def work_dir_from() -> tuple[Path, str]:
+    """The work folder and where it comes from: 'env' (COMPARE_WORK_DIR), 'saved' (Run settings)
+    or 'default' (crosshire-work beside the app)."""
+    from .sql import saved_work_dir
     given = os.environ.get("COMPARE_WORK_DIR", "").strip()
-    p = Path(given).expanduser() if given else Path(tempfile.gettempdir()) / "crosshire-compare"
-    p.mkdir(parents=True, exist_ok=True)
+    if given:
+        return Path(given).expanduser(), "env"
+    saved = saved_work_dir()
+    return (Path(saved), "saved") if saved else (APP_DIR / "crosshire-work", "default")
+
+
+def work_dir() -> Path:
+    """Where fetches, snapshots, run folders and DuckDB's spill go. A saved or default folder that
+    cannot be made (a read-only install, a drive gone) falls back to the temp folder."""
+    p, frm = work_dir_from()
+    try:
+        p.mkdir(parents=True, exist_ok=True)
+    except OSError:
+        if frm == "env":
+            raise
+        p = Path(tempfile.gettempdir()) / "crosshire-compare"
+        p.mkdir(parents=True, exist_ok=True)
     return p
 
 

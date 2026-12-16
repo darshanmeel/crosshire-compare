@@ -20,7 +20,7 @@ export function roleWrites(r: Row, to: Role): ["Key" | "Compare", boolean][] {
   return w;
 }
 
-export type Origin = { text: string; tone: "" | "warn" | "neg"; title?: string; guess?: "values" | "name" };
+export type Origin = { text: string; tone: "" | "warn" | "neg"; title?: string };
 
 /** How the row came to be, from its Matched by cell (columns.build_table / match_by_data / normalise). */
 export function originOf(r: Row, names: [string, string]): Origin {
@@ -28,8 +28,8 @@ export function originOf(r: Row, names: [string, string]): Origin {
   const m = r["Matched by"];
   if (m === "name") return { text: "name", tone: "", title: "The same name on both sides" };
   if (m === "similar name") return { text: "similarity", tone: "", title: "Names close enough to pair" };
-  if (m === "guess - check") return { text: "guess · check", tone: "warn", title: "Names only loosely alike - check the pair", guess: "name" };
-  if (m === "data") return { text: "guess · check", tone: "warn", title: "Paired by the values they hold - check the pair", guess: "values" };
+  if (m === "guess - check") return { text: "guess · check", tone: "warn", title: "Names only loosely alike - check the pair" };
+  if (m === "data") return { text: "guess · check", tone: "warn", title: "Paired by the values they hold - check the pair" };
   if (m === "you") return { text: "you", tone: "", title: "Picked by hand" };
   return { text: m || "-", tone: "" };
 }
@@ -77,14 +77,3 @@ export function subLine(s: SetupReady): string {
           s.only_a.length ? `${s.only_a.length.toLocaleString("en-US")} only in ${NA}` : "",
           s.only_b.length ? `${s.only_b.length.toLocaleString("en-US")} only in ${NB}` : ""].filter(Boolean).join(" · ");
 }
-
-/** The pairs that are guesses, and the line the panel foot says about them. */
-export function guessLine(s: SetupReady): string {
-  const guesses = s.rows.filter((r) => originOf(r, s.names).guess);
-  if (!guesses.length) return "";
-  const fromValues = guesses.every((r) => originOf(r, s.names).guess === "values");
-  const what = guesses.length === 1 ? "1 pair is a guess" : `${guesses.length} pairs are guesses`;
-  return `${what}${fromValues ? " from the values" : ""} — check`;
-}
-export const guessPairs = (s: SetupReady) =>
-  s.rows.filter((r) => originOf(r, s.names).guess).map((r) => `${r["A column"]} ⇄ ${r["B column"]}`);

@@ -116,7 +116,8 @@ test("in the side card, Escape closes the values and leaves Rows to read open", 
   stub();
   setForm("A", { how: "path", path: "D:/x/hr.csv" });
   mount(<SideCard tag="A" meta={META} />);
-  await userEvent.click(await screen.findByRole("button", { name: /^Rows to read/ }));
+  await screen.findByRole("button", { name: "Show details" });      // loaded: the compact card
+  await userEvent.click(screen.getByRole("button", { name: /^Rows to read/ }));
   const pickBtn = await screen.findByRole("button", { name: "Pick from values" });
   await waitFor(() => expect(pickBtn).toBeEnabled());
   await userEvent.click(pickBtn);
@@ -169,7 +170,8 @@ test("in the side card, a path that now names another file turns the button off"
   }));
   setForm("A", { how: "path", path: "D:/x/hr.csv" });
   mount(<SideCard tag="A" meta={META} />);
-  await userEvent.click(await screen.findByRole("button", { name: /^Rows to read/ }));
+  await screen.findByRole("button", { name: "Show details" });      // loaded: the compact card
+  await userEvent.click(screen.getByRole("button", { name: /^Rows to read/ }));
   const pickBtn = await screen.findByRole("button", { name: "Pick from values" });
   await waitFor(() => expect(pickBtn).toBeEnabled());
   setForm("A", { path: "D:/x/other.csv" });
@@ -188,7 +190,8 @@ test("in the side card, an Excel sheet whose Load found more columns than the fi
   }));
   setForm("A", { how: "path", path: "D:/x/hr.xlsx" });
   mount(<SideCard tag="A" meta={META} />);
-  await userEvent.click(await screen.findByRole("button", { name: /^Rows to read/ }));
+  await screen.findByRole("button", { name: "Show details" });      // loaded: the compact card
+  await userEvent.click(screen.getByRole("button", { name: /^Rows to read/ }));
   await waitFor(() => expect(screen.getByRole("button", { name: "Pick from values" })).toBeEnabled());
   expect(within(screen.getByLabelText("Column")).getAllByRole("option").map((o) => o.textContent)).toEqual(["emp_id", "department", "column2"]);
 });
@@ -232,7 +235,8 @@ test("in the side card, a first-rows list that is a prefix still turns the butto
     }));
     setForm("A", { how: "path", path: "D:/x/hr.xlsx", sheet });
     const { unmount } = mount(<SideCard tag="A" meta={META} />);
-    await userEvent.click(await screen.findByRole("button", { name: /^Rows to read/ }));
+    await screen.findByRole("button", { name: "Show details" });      // loaded: the compact card
+    await userEvent.click(screen.getByRole("button", { name: /^Rows to read/ }));
     await waitFor(() => expect(screen.getByLabelText("Column")).toBeInTheDocument());
     const opts = within(screen.getByLabelText("Column")).getAllByRole("option").map((o) => o.textContent);
     unmount();

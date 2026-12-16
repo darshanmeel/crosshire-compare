@@ -33,6 +33,7 @@ python -m pytest tests -q                               # 764 tests; tests/test_
 | `tablecmp/values.py` | `STEPS` — the transform operations and their DuckDB templates. The UI lists these; never hard-code the list. |
 | `tablecmp/loading.py` | Rows to read: `QUICK_OPS` and the quick clause the filter builder adds. |
 | `web/src/App.tsx` | Page shell: header (`shell/AppHeader.tsx`) + step rail (`shell/StepRail.tsx`), welcome panel before anything is loaded. |
+| `web/src/workbench/` | The Compare setup as one screen: `Workbench.tsx` (left `aside` Setup + right `#wb-main` scroll root + sticky Compare bar), the Sources / Rows / Run settings folds (`Disclosure.tsx`, open state in `disclosures.ts`), `AutoPanel.tsx`, and `anchor.ts` (`useAnchor`: a section asked for is opened, scrolled to and focused). |
 | `web/src/{sources,columns,values,keys,compare,results,profiling,connections,shell,setup,ui}` | One folder per section of the page; most have their `.css` and `.test.tsx`. Keep that layout. |
 | `web/src/sources/ValuePicker.tsx` | "Pick from values" beside a Rows-to-read filter's Value box (`GET /api/sources/{tag}/values`); used on the source card and the Rows page card. |
 | `web/src/results/{TopValues,DistinctValues,valuesApi}.ts(x)` | Value views on the results (`GET /api/results/{run}/values`): Summary top-value strips and the opened detail; *Distinct values · count(\*)* on Differing and One-sided rows. |
@@ -46,7 +47,7 @@ python -m pytest tests -q                               # 764 tests; tests/test_
 ## Rules
 
 1. **Colours and fonts live in `tablecmp/theme.py`, nowhere else.** CSS uses `var(--fs-…)`; a literal hex in `web/src` is a bug. Keep all three flavours loading.
-2. **Keep accessible names stable** so `tests/e2e` and the vitest suites keep passing: regions `File A` / `File B` / `File`, radiogroup `Page` (Compare / Profiling), button `Figure it all out and compare`, label `Path on disk`, label `Path to CSV or JSON`, label `Ignore case in values`, buttons starting with `Load`, button `Profile`. Visible text may differ — keep the old name as `aria-label`. If a name must change, change its test in the same change and say why.
+2. **Keep accessible names stable** so `tests/e2e` and the vitest suites keep passing: regions `File A` / `File B` / `File`, radiogroup `Page` (Compare / Profiling), button `Figure it all out` (was `Figure it all out and compare` until Auto stopped before comparing), label `Path on disk`, label `Path to CSV or JSON`, label `Ignore case in values`, buttons starting with `Load`, button `Profile`. Visible text may differ — keep the old name as `aria-label`. If a name must change, change its test in the same change and say why.
 3. **Real controls.** `<button>`, `<a href>`, `<input>` + `<label>`, `aria-label` on icon-only buttons, `aria-pressed` on toggles, `role="group"` on segmented controls. No `onClick` on a `div`. Tab order follows the visual order.
 4. **Icons are inline SVG** from `web/src/ui/icons.tsx` (stroke, `currentColor`, 14 px / 12 px). No icon fonts, no emoji.
 5. **Numbers** right-aligned in tables, `font-variant-numeric: tabular-nums`, thousands separators from `Intl.NumberFormat`. Percentages to two decimals.

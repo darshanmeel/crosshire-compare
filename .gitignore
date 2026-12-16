@@ -46,3 +46,12 @@ connections*.json
 !examples/sample.duckdb
 
 *.stackdump
+
+# Design captures and canvases, kept local
+/designs/
+
+# The default work folder: uploads, snapshots, run folders and DuckDB spill
+/crosshire-work/
+
+# Product and code review reports, kept local
+/reviews/

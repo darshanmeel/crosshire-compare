@@ -7,7 +7,8 @@ import { marks } from "../ui/marks";
 import { Welcome } from "./Welcome";
 import type { Meta } from "../api/client";
 import { compareState } from "../setup/testkit";
-import { body } from "../sources/testkit";
+import { body, view } from "../sources/testkit";
+import { getView, resetView } from "./view";
 
 const META = { app_name: "CrossHire Compare", tagline: "Tables, side by side", theme: "aurora", kinds: {}, form: {}, filepick: false };
 const LOG = { entries: [{ id: "1", at: "10:00:00", kind: "Compare", label: "Compared in 1.2s", state: "done", seconds: 1.2, lines: ["Reading A…"], page: "Compare" }], last: {} };
@@ -45,12 +46,38 @@ test("the browser tab takes the app's name from /api/meta", async () => {
   expect(document.title).toBe("CrossHire Compare");
 });
 
-test("the rail's Auto keeps its old name and waits for both sides", async () => {
+test("the rail's Figure it all out waits for both sides", async () => {
   vi.stubGlobal("fetch", mockFetch());
   mount();
-  const auto = await screen.findByRole("button", { name: "Figure it all out and compare" });
+  const auto = await screen.findByRole("button", { name: "Figure it all out" });
+  expect(auto).toHaveTextContent("Figure it all out");
   expect(auto).toBeDisabled();
+  expect(screen.queryByRole("button", { name: "Figure it all out and compare" })).toBeNull();
   expect(screen.getByRole("navigation", { name: "Steps" })).toHaveTextContent("nothing loaded yet");
+});
+
+test("Figure it all out starts Auto and stays on the setup when it ends - nothing compares", async () => {
+  const loaded = body({ sides: { A: view("A", { loaded: true, rows: 3000 }), B: view("B", { loaded: true, rows: 2985 }), P: view("P") } });
+  const posts: string[] = [];
+  let n = 0;
+  vi.stubGlobal("fetch", vi.fn(async (url: string, init?: RequestInit) => {
+    if (init?.method === "POST") posts.push(url);
+    const reply = url.endsWith("/api/meta") ? META : url.endsWith("/api/log") ? LOG : url.endsWith("/api/connections") ? []
+      : url.endsWith("/api/sources") ? loaded : url.endsWith("/api/setup") ? { ready: false, names: ["Left", "Right"] }
+      : url.endsWith("/api/auto") ? { id: "j1", kind: "Auto", state: "running" }
+      : url.endsWith("/api/compare") ? compareState({ busy: posts.length > 0 && n++ < 1, auto: null })
+      : { id: "w" };
+    return new Response(JSON.stringify(reply), { status: 200, headers: { "Content-Type": "application/json" } });
+  }));
+  resetView();
+  mount();
+  const auto = await screen.findByRole("button", { name: "Figure it all out" });
+  await vi.waitFor(() => expect(auto).toBeEnabled());
+  await userEvent.click(auto);
+  await vi.waitFor(() => expect(posts).toEqual(["/api/auto"]));
+  await new Promise((r) => setTimeout(r, 150));
+  expect(getView().view).toBe("setup");
+  expect(posts).not.toContain("/api/compare");
 });
 
 test("the switch moves to Profiling and the hash follows", async () => {

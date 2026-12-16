@@ -52,3 +52,11 @@ def start_auto(ws: Workspace = Depends(workspace)) -> dict:
     if not (side(ws, "A").loaded and side(ws, "B").loaded):
         raise HTTPException(409, runs.LOAD_FIRST)
     return jobs.public(runs.start_guarded(ws, lambda: runs.start_auto(ws)))
+
+
+@router.delete("/auto")
+def dismiss_auto(ws: Workspace = Depends(workspace)) -> dict:
+    """The Auto panel's Dismiss: what Auto settled on is no longer held."""
+    with ws.lock:
+        ws.data.pop("auto_summary", None)
+    return runs.state_view(ws)

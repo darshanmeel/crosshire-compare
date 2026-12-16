@@ -40,7 +40,8 @@ def _free_port() -> int:
 
 def _start(tmp_path, *args, env=None, stub=STUB):
     e = {k: v for k, v in os.environ.items() if k != "COMPARE_WEB_PORT"}
-    e.update({"COMPARE_WORK_DIR": str(tmp_path / "work"), **(env or {})})
+    e.update({"COMPARE_WORK_DIR": str(tmp_path / "work"), "COMPARE_SETTINGS": str(tmp_path / "settings.json"),
+              **(env or {})})
     return subprocess.run([sys.executable, "-c", stub, str(ROOT / "compare_app.py"), *args],
                           env=e, capture_output=True, text=True, timeout=120)
 

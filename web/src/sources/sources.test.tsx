@@ -51,9 +51,10 @@ test("a folder's file is picked by name, and Load sends the pick and says what c
   await waitFor(() => expect(calls.some(([u]) => u === "/api/sources/A/load")).toBe(true));
   const sent = JSON.parse(calls.find(([u]) => u === "/api/sources/A/load")![1]!.body as string);
   expect(sent).toMatchObject({ how: "path", folder: "DATA", file: "sub/payroll.csv", name: "Left", delimiter: ",", header: true, snapshot: true });
-  expect(await screen.findByText(/You gave 3 names/)).toBeInTheDocument();
-  expect(await screen.findByText("payroll.csv")).toBeInTheDocument();        // the foot: what was read
-  expect(screen.getByText("· 2,985 rows × 2 columns")).toBeInTheDocument();
+  expect(await screen.findByText("payroll.csv")).toHaveAttribute("title", "DATA: sub/payroll.csv");   // the compact card: what was read
+  expect(screen.getByText("2,985 rows × 2 columns")).toBeInTheDocument();
+  await userEvent.click(screen.getByRole("button", { name: "1 warning" }));
+  expect(screen.getByText(/You gave 3 names/)).toBeInTheDocument();
   expect(screen.getByRole("status")).toHaveTextContent(/^Loaded · \d/);   // timed by the page
 });
 

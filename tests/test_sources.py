@@ -33,10 +33,23 @@ def test_work_and_out_dir(tmp_path, monkeypatch):
     assert src.out_dir() == tmp_path / "o"
 
 
-def test_work_dir_default_is_under_temp(monkeypatch):
+def test_work_dir_env_then_saved_then_beside_the_app(tmp_path, monkeypatch):
+    from tablecmp import sql
     monkeypatch.delenv("COMPARE_WORK_DIR", raising=False)
-    p = src.work_dir()
-    assert p.name == "crosshire-compare" and p.is_dir()
+    monkeypatch.setattr(src, "APP_DIR", tmp_path / "app")
+    assert src.work_dir_from() == (tmp_path / "app" / "crosshire-work", "default")
+    assert src.work_dir() == tmp_path / "app" / "crosshire-work" and src.work_dir().is_dir()
+    sql.save_engine_limits("2GB", "20GB", str(tmp_path / "chosen"))
+    assert src.work_dir_from() == (tmp_path / "chosen", "saved")
+    monkeypatch.setenv("COMPARE_WORK_DIR", str(tmp_path / "env"))
+    assert src.work_dir_from() == (tmp_path / "env", "env")
+
+
+def test_a_work_dir_that_cannot_be_made_falls_back_to_temp(tmp_path, monkeypatch):
+    monkeypatch.delenv("COMPARE_WORK_DIR", raising=False)
+    (tmp_path / "file").write_text("x")
+    monkeypatch.setattr(src, "APP_DIR", tmp_path / "file")     # crosshire-work under a file
+    assert src.work_dir().name == "crosshire-compare"
 
 
 def test_data_roots(tmp_path, monkeypatch):
@@ -63,7 +76,7 @@ def test_scratch_is_utc():
 def test_scratch_temp_directory_under_work_dir(tmp_path, monkeypatch):
     monkeypatch.setenv("COMPARE_WORK_DIR", str(tmp_path / "w"))
     got = scratch().execute("SELECT current_setting('temp_directory')").fetchone()[0]
-    assert Path(got) == tmp_path / "w" / "duckdb"
+    assert Path(got).parent == tmp_path / "w" / "duckdb"
 
 
 def test_scratch_memory_limit(monkeypatch):

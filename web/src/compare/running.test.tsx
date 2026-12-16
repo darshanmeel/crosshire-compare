@@ -11,7 +11,8 @@ import { body, json, mount, view, type Call } from "../sources/testkit";
 import { AutoRerun } from "./AutoRerun";
 import { CompareBar, NOTHING_PAIRED } from "./CompareBar";
 import { RunningPanel } from "./RunningPanel";
-import type { CompareState, RunView } from "./types";
+import type { EngineView } from "../shell/EngineLimits";
+import { isSpaceError, type CompareState, type RunView } from "./types";
 import { useCompareFreshness } from "./useCompare";
 
 const RUN: RunView = {
@@ -19,6 +20,18 @@ const RUN: RunView = {
   columns: ["salary"], matched: 2960, diff_rows: 12, stale: false,
   verdict: { tone: "warn", word: "Small differences", when: "1.2s at 10:00:00", segments: [] },
 };
+
+const ENGINE: EngineView = {
+  memory: "2GB", memory_from: "default", disk: "20GB", disk_from: "default", machine_memory: 16 * 2 ** 30,
+  default_memory: "2GB", default_disk: "20GB", work_dir: "D:\\data\\crosshire-work", work_dir_from: "saved",
+  default_work_dir: "C:\\tmp\\crosshire", work_free: 211.6 * 2 ** 30,
+};
+const LINE = "2 columns · key emp_id · DuckDB 2GB · spill 20GB · crosshire-work · 211.6 GiB free";
+const SPACE = "The comparison failed: DuckDB ran out of disk space while spilling to the work folder D:\\w (0.1 GiB free, spill limit 20GB). Free space on that drive, or set Work folder to a bigger drive in Run settings.";
+
+/** The bar's settings line, read whole (the work folder sits in its own span, for its title). */
+const barLine = (text: string | RegExp) => screen.findByText((_, el) =>
+  !!el?.classList.contains("help") && (typeof text === "string" ? el.textContent === text : text.test(el.textContent ?? "")));
 
 const entry = (over: Partial<LogEntry> = {}): LogEntry => ({
   id: "e1", at: "10:00:00", kind: "Auto", label: "Auto - figuring it all out…", state: "running", seconds: null,
@@ -40,6 +53,7 @@ function mock(routes: Record<string, Handler>, calls: Call[] = []) {
     if (url === "/api/sources") return json(body());
     if (url === "/api/log") return json({ entries: [], last: {} });
     if (url === "/api/setup") return json(setup());
+    if (url === "/api/engine") return json(ENGINE);
     return json({ detail: "not here" }, 404);
   });
 }
@@ -124,7 +138,7 @@ test("the Compare bar names both sides, says what it compares, and starts a run"
   }, calls));
   mount(<CompareBar />);
   const go = await screen.findByRole("button", { name: "Compare HR against PR" });
-  expect(await screen.findByText("2 columns on 2,960 paired rows · key emp_id · runs in DuckDB")).toBeInTheDocument();
+  expect(await barLine(LINE)).toBeInTheDocument();
   await userEvent.click(go);
   await waitFor(() => expect(posts(calls, "/api/compare")).toHaveLength(1));
   const [, init] = posts(calls, "/api/compare")[0];
@@ -132,10 +146,10 @@ test("the Compare bar names both sides, says what it compares, and starts a run"
   expect((init!.headers as Record<string, string>)["X-Compare"]).toBe("1");
 });
 
-test("a stale run's row count is not quoted, and with no key it says how rows pair", async () => {
+test("with no key the bar's line says how rows pair", async () => {
   vi.stubGlobal("fetch", mock({ "/api/compare": () => compareState({ stale: true, run: { ...RUN, stale: true } }) }));
   mount(<CompareBar />);
-  expect(await screen.findByText("2 columns · no key - rows paired by hash · runs in DuckDB")).toBeInTheDocument();
+  expect(await barLine("2 columns · no key - rows paired by hash · DuckDB 2GB · spill 20GB · crosshire-work · 211.6 GiB free")).toBeInTheDocument();
 });
 
 test("nothing paired: the button is disabled and says why", async () => {
@@ -154,19 +168,65 @@ test("no column ticked: the button is disabled and says to tick Compare", async 
   expect(go).toHaveAccessibleDescription(/on at least one column in the table/);
 });
 
-test("nothing loaded: no bar; while a run is busy the button waits", async () => {
+test("nothing loaded: no bar", async () => {
   vi.stubGlobal("fetch", mock({ "/api/compare": () => compareState({ gate: "load" }) }));
   mount(<CompareBar />);
   await new Promise((r) => setTimeout(r, 100));
   expect(screen.queryByRole("button")).toBeNull();
 });
 
-test("busy: the foot's button hides - the rail says Comparing - and its line and notes stay", async () => {
+test("busy: the foot's Compare hides - the rail says Comparing - and its line, notes and Run settings stay", async () => {
   vi.stubGlobal("fetch", mock({ "/api/compare": () => compareState({ busy: true, said: [{ tone: "info", text: "A note" }] }) }));
   mount(<CompareBar />);
   expect(await screen.findByText("A note")).toBeInTheDocument();
-  expect(screen.getByText(/runs in DuckDB/)).toBeInTheDocument();
-  expect(screen.queryByRole("button")).toBeNull();
+  expect(await barLine(/DuckDB 2GB · spill 20GB/)).toBeInTheDocument();
+  expect(screen.queryByRole("button", { name: /^Compare / })).toBeNull();
+  expect(screen.getByRole("button", { name: "Open Run settings" })).toBeInTheDocument();
+});
+
+test("the work folder shows its last segment, the full path in its title", async () => {
+  vi.stubGlobal("fetch", mock({ "/api/compare": () => compareState() }));
+  mount(<CompareBar />);
+  const folder = await screen.findByText("crosshire-work · 211.6 GiB free");
+  expect(folder).toHaveAttribute("title", ENGINE.work_dir);
+});
+
+test("Run settings opens the setup's Run settings disclosure; on the Rows page its card", async () => {
+  vi.stubGlobal("fetch", mock({ "/api/compare": () => compareState() }));
+  resetView();
+  setView({ view: "results" });
+  mount(<CompareBar />);
+  const open = await screen.findByRole("button", { name: "Open Run settings" });
+  expect(open).toHaveTextContent("Run settings");
+  await userEvent.click(open);
+  expect(getView()).toMatchObject({ view: "setup", anchor: "run-settings" });
+  setView({ view: "rows", anchor: null });
+  await userEvent.click(open);
+  expect(getView()).toMatchObject({ view: "rows", anchor: "rows-run" });
+  resetView();
+});
+
+test("an out-of-space note links to the work folder; other notes do not", async () => {
+  expect(isSpaceError(SPACE)).toBe(true);
+  expect(isSpaceError("The comparison failed: no such column x")).toBe(false);
+  vi.stubGlobal("fetch", mock({ "/api/compare": () => compareState({ said: [{ tone: "error", text: SPACE }, { tone: "info", text: "A note" }] }) }));
+  resetView();
+  mount(<CompareBar />);
+  const links = await screen.findAllByRole("button", { name: "Change the work folder" });
+  expect(links).toHaveLength(1);
+  await userEvent.click(links[0]);
+  expect(getView()).toMatchObject({ view: "setup", anchor: "run-settings" });
+  resetView();
+});
+
+test("a refused press that ran out of space links to the work folder too", async () => {
+  vi.stubGlobal("fetch", mock({
+    "/api/compare": (_u, init) => (init?.method === "POST" ? { status: 507, body: { detail: SPACE } } : compareState()),
+  }));
+  mount(<CompareBar />);
+  await userEvent.click(await screen.findByRole("button", { name: "Compare HR against PR" }));
+  expect(await screen.findByRole("alert")).toHaveTextContent("DuckDB ran out of disk space");
+  expect(screen.getByRole("button", { name: "Change the work folder" })).toBeInTheDocument();
 });
 
 test("the Log opened from the results keeps the results' rail: Edit setup and Download report", async () => {
@@ -218,6 +278,29 @@ test("a fast run never seen busy still opens the results when its run id comes i
   expect(getView().view).toBe("setup");
   qc.invalidateQueries({ queryKey: ["compare"] });
   await waitFor(() => expect(getView()).toMatchObject({ view: "results", tab: "summary" }));
+});
+
+test("a job that ends with an older run held - Auto - stays on the setup", async () => {
+  resetView();
+  const { qc, read } = mountFresh([compareState({ run: RUN }), compareState({ run: RUN, busy: true }), compareState({ run: RUN })]);
+  await read();
+  qc.invalidateQueries({ queryKey: ["compare"] });
+  await waitFor(() => expect((qc.getQueryData(["compare"]) as CompareState).busy).toBe(true));
+  qc.invalidateQueries({ queryKey: ["compare"] });
+  await waitFor(() => expect((qc.getQueryData(["compare"]) as CompareState).busy).toBe(false));
+  await new Promise((r) => setTimeout(r, 50));
+  expect(getView().view).toBe("setup");
+});
+
+test("a run seen busy that ends with a new run id opens the results", async () => {
+  resetView();
+  const { qc, read } = mountFresh([compareState({ run: RUN }), compareState({ run: RUN, busy: true }), compareState({ run: { ...RUN, id: "r2" } })]);
+  await read();
+  qc.invalidateQueries({ queryKey: ["compare"] });
+  await waitFor(() => expect((qc.getQueryData(["compare"]) as CompareState).busy).toBe(true));
+  qc.invalidateQueries({ queryKey: ["compare"] });
+  await waitFor(() => expect(getView()).toMatchObject({ view: "results", tab: "summary" }));
+  resetView();
 });
 
 test("a page load with a run already there stays on the setup", async () => {

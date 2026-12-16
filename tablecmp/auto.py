@@ -133,13 +133,14 @@ def _take_fixes(cmap: pd.DataFrame, specs: list[ColSpec], fixes: list[Fix], note
 
 def auto_configure(A: Side, B: Side, name_a: str, name_b: str, opts: ReadOptions, say,
                    profile: dict | None = None, want_profile: bool = False,
-                   found_fixes: list | None = None
+                   found_fixes: list | None = None, found_key: dict | None = None
                    ) -> tuple[pd.DataFrame, list[str], list[str], dict | None]:
     """Pair, type, key, compare - from the data. Returns the column table, the notes, the key,
     and the profile that fed the key search: the one passed in when it was measured on the
     specs Auto settled on, the one made here when `want_profile` is on and there was no such
     profile, or None. Key columns written differently on the two sides are fixed when the
-    fix is simple and suggested when not; each fix goes onto `found_fixes` when given."""
+    fix is simple and suggested when not; each fix goes onto `found_fixes` when given. When a key
+    is chosen, `found_key` (when given) gets its figures from the key search's own table."""
     notes: list[str] = []
     say("Pairing columns by name…")
     cmap = build_table(A, B)
@@ -206,6 +207,11 @@ def auto_configure(A: Side, B: Side, name_a: str, name_b: str, opts: ReadOptions
         chosen = good[0] if good else combos[0]
         cmap.loc[cmap["Common name"].isin(chosen), "Key"] = True
         i = combos.index(chosen)
+        if found_key is not None:
+            row = table.iloc[i]
+            found_key.update(columns=list(chosen), unique=row["Unique on both"] == "yes",
+                             distinct_a=int(row[f"Distinct in {name_a}"]), distinct_b=int(row[f"Distinct in {name_b}"]),
+                             duplicate_rows=int(row["Duplicate rows"]))
         # the runner-up is a real alternative: another key unique on both sides when the
         # chosen one is, else the next closest - never the chosen key with a column added
         runner = next((j for j, c in enumerate(combos) if j != i and not set(chosen) < set(c)

@@ -85,7 +85,7 @@ export function CompareRail() {
     { title: "Columns", sub: ready && setup.specs.length ? `${setup.specs.length} pairs · ${setup.keys.length ? `key ${setup.keys.join(", ")}` : "no key"}` : "-",
       state: state(2), go: loaded ? () => goToSection("columns") : undefined },
     { title: "Rows", sub: !ready ? "-" : nFilters || cut ? `${cut ? "rows cut" : "all rows"} · ${nFilters ? `${nFilters} filter${nFilters > 1 ? "s" : ""}` : "no filter"}` : "all rows · no filter",
-      state: state(3), go: ready ? () => setView({ view: "rows" }) : undefined },
+      state: state(3), go: ready ? () => goToSection("rows") : undefined },
     { title: "Results", sub: busy ? "comparing…" : run ? (last?.seconds != null ? `compared in ${last.seconds}s` : `compared ${run.at}`) : loaded ? "press Compare" : "-",
       state: state(4), go: run && !busy ? () => setView({ view: "results" }) : undefined },
   ];
@@ -97,7 +97,7 @@ export function CompareRail() {
           <a className="btn primary" href={`/api/results/${run.id}/report?download=true`} download><Icon name="download" />Download report</a>
         </>
       : <>
-          <Button icon="sparkle" aria-label="Figure it all out and compare" disabled={!loaded} onClick={() => auto.mutate()}>Auto<span className="ph-hide"> · figure it all out</span></Button>
+          <Button icon="sparkle" aria-label="Figure it all out" disabled={!loaded} onClick={() => auto.mutate()}>Figure it all out</Button>
           <Button variant="primary" iconAfter="arrow" disabled={!loaded || st?.gate !== ""} onClick={() => compare.mutate()}>Compare</Button>
         </>;
   // The setup, rows and results views say why a press was refused themselves; the others have only the rail.

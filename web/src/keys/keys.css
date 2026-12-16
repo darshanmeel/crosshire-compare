@@ -1,4 +1,4 @@
-/* web/src/keys/keys.css - the rows page (SPEC §06) and the setup's Rows card. Tokens only. */
+/* web/src/keys/keys.css - the Rows page and the key chips the setup's Rows disclosure shares. Tokens only. */
 
 /* sub-sections of the rows page: a smaller head than the page's own */
 .rows-sub .sec-head h3 { margin: 0; font-size: 15px; font-weight: 600; color: var(--fs-text); }
@@ -77,24 +77,18 @@ details.pairup-more > summary:hover { color: var(--fs-accent); }
 .profilebox .side-a { color: var(--fs-side-a); } .profilebox .side-b { color: var(--fs-side-b); }
 .profilebox .callout.warn { align-items: center; }
 
-/* More: Profile both files and Run settings, folded, their values on the line */
-details.rows-more > summary { display: flex; flex-wrap: wrap; align-items: baseline; gap: 4px 12px; min-height: 44px; padding: 12px 20px; cursor: pointer;
-  background: var(--fs-panel); border: 1px solid var(--fs-line); border-radius: var(--r-md); }
-details.rows-more > summary .t { font-size: 15px; font-weight: 600; color: var(--fs-text); }
-details.rows-more > summary .sub { font-size: 12.5px; color: var(--fs-text3); }
-details.rows-more > summary:hover .t { color: var(--fs-accent); }
-details.rows-more > summary .icon { align-self: center; margin-left: auto; color: var(--fs-text3); transition: transform .15s; }
-details.rows-more[open] > summary .icon { transform: rotate(180deg); }
-.rows-more-body { display: flex; flex-direction: column; gap: 12px; margin-top: 12px; }
+/* the Rows page: On this page, a row of three cards, the sticky Compare bar */
+.rows-page { display: flex; flex-direction: column; gap: 24px; }
+.rows-nav { display: flex; flex-wrap: wrap; gap: 4px 16px; font-size: 13px; }
+.rows-nav a { display: inline-flex; align-items: center; min-height: 36px; color: var(--fs-accent); text-decoration: none; }
+.rows-nav a:hover { text-decoration: underline; }
+.rows-sub, .rows-cell { scroll-margin-top: 16px; }
+.rows-three { display: grid; grid-template-columns: repeat(auto-fit, minmax(300px, 1fr)); gap: 16px; align-items: start; }
+.rows-three > * { min-width: 0; }
 
-/* the bottom: Compare and what it will do */
-.rows-go { display: flex; flex-direction: column; gap: 8px; padding-top: 4px; }
-.rows-go .caption { font-size: 13px; }
+/* the setup's Rows disclosure: the key line in a few words */
+.key-chips .chip-x { width: 32px; height: 32px; }
 
-/* the setup's Rows card */
-.card.rows-sum { flex-direction: row; flex-wrap: wrap; align-items: center; gap: 12px 28px; padding: 14px 20px; }
-.rows-sum .v { font-size: 13.5px; color: var(--fs-text); }
-.rows-sum code { font-family: var(--font-mono); font-size: 12.5px; }
 /* phone (decision 8): a filter is a card, a labelled line per field, Remove in its corner */
 @media (max-width: 600px) {
   .atcompare .filters-tbl.cards tr { position: relative; padding-right: 52px; }

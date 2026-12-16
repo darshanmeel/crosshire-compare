@@ -8,53 +8,30 @@ import { LogView } from "./shell/LogView";
 import { usePage, type Page } from "./shell/usePage";
 import { setView, useView } from "./shell/view";
 import { ConnectionsDrawer } from "./connections/ConnectionsDrawer";
-import { ProfileSource, SourcesSection } from "./sources/SourcesSection";
+import { ProfileSource } from "./sources/SourcesSection";
 import { ConfigView } from "./sources/ConfigView";
 import { useSources } from "./sources/useSources";
-import { ColumnsSection } from "./columns/ColumnsSection";
 import { ValuesEditor } from "./values/ValuesEditor";
 import { RowsEditor } from "./keys/RowsEditor";
-import { RowsSummary } from "./keys/RowsSummary";
-import { RunningPanel } from "./compare/RunningPanel";
-import { CompareBar } from "./compare/CompareBar";
 import { useCompareFreshness } from "./compare/useCompare";
 import { ResultsPage } from "./results/ResultsPage";
 import { SetupSync } from "./setup/SetupPage";
 import { ConfigSync } from "./sources/ConfigPanel";
 import { AutoRerun } from "./compare/AutoRerun";
 import { ProfilingPage } from "./profiling/ProfilingPage";
+import { useAnchor } from "./workbench/anchor";
+import { Workbench } from "./workbench/Workbench";
 
 export function useMeta() {
   return useQuery({ queryKey: ["meta"], queryFn: () => api.get<Meta>("/api/meta"), staleTime: Infinity });
 }
 
-/** A rail step or a Back button asked for one section of the setup: scroll to it once it is drawn. */
-function useAnchor() {
-  const { view, anchor } = useView();
-  useEffect(() => {
-    if ((view !== "setup" && view !== "rows") || !anchor) return;
-    requestAnimationFrame(() => document.getElementById(anchor)?.scrollIntoView({ behavior: "smooth", block: "start" }));
-    setView({ anchor: null });
-  }, [view, anchor]);
-}
-
 function ComparePage({ meta }: { meta: Meta }) {
   const { view } = useView();
-  const sides = useSources().data?.sides;
-  const nothing = !!sides && !sides.A.loaded && !sides.B.loaded;
   if (view === "results") return <ResultsPage />;
   if (view === "values") return <ValuesEditor />;
-  if (view === "rows") return <RowsEditor />;
-  return (
-    <>
-      <RunningPanel />
-      {nothing && <Welcome page="Compare" meta={meta} setPage={() => undefined} />}
-      <SourcesSection meta={meta} />
-      <ColumnsSection />
-      <RowsSummary />
-      <CompareBar />
-    </>
-  );
+  if (view === "rows") return <RowsEditor />;      // the Rows page carries its own Compare bar
+  return <Workbench meta={meta} />;
 }
 
 function ProfilePage({ meta, setPage }: { meta: Meta; setPage: (p: Page) => void }) {

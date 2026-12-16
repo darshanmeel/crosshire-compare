@@ -12,7 +12,26 @@ export type CompareSettings = { display_rows: number; auto_rerun: boolean; out_f
 export type CompareState = {
   gate: "" | "load" | "pair" | "tick"; names: [string, string]; strip: Strip; settings: CompareSettings;
   filter_error: string; sig: string; stale: boolean; busy: boolean; said: Note[]; run: RunView | null;
+  auto?: AutoSummary | null;      // what Auto settled on, held until Dismiss, a Compare or a new pair; optional so older fixtures stay valid
 };
+
+/** What Auto settled on (GET /api/compare `auto`, comparing.auto_summary). */
+export type AutoSummary = {
+  seconds: number;
+  rev: string;                         // the setup rev right after Auto put its table in (/api/setup `rev`)
+  key: string[];                       // [] when no key was found (rows hashed)
+  key_unique: boolean | null;          // null when key is []
+  duplicate_rows: number;              // 0 when unique or no key
+  distinct_a: number; distinct_b: number;   // the key's distinct values per side, from the key search; 0 with no key
+  pairs: number; by_name: number; by_similar: number; by_data: number;
+  only_a: number; only_b: number;
+  types_changed: { column: string; from: string; to: string }[];
+  steps_added: number;
+};
+
+export const SPACE_ERROR_START = "DuckDB ran out of disk space";   // = the start of sql.space_error
+/** A note that a spill ran out of disk - it may sit inside "The comparison failed: …". */
+export const isSpaceError = (text: string) => text.includes(SPACE_ERROR_START);
 
 export const TICK_COMPARE = "Tick **Compare** on at least one column in the table.";   // = comparing.TICK_COMPARE
 export const STALE = "Settings have changed since this comparison ran - the result below is from the previous settings. Press **Compare** to bring it up to date.";   // = comparing.STALE

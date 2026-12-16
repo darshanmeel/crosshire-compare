@@ -5,6 +5,7 @@ allowed."""
 from __future__ import annotations
 
 import os
+import shutil
 from pathlib import Path
 
 from fastapi import Depends, FastAPI, HTTPException, Request
@@ -12,7 +13,7 @@ from fastapi.exceptions import RequestValidationError
 from fastapi.responses import JSONResponse
 from pydantic import BaseModel
 
-from .. import sql, theme
+from .. import sources, sql, theme
 
 from . import jobs
 from .workspace import Workspace, Workspaces, workspace
@@ -21,6 +22,7 @@ from .workspace import Workspace, Workspaces, workspace
 class EngineIn(BaseModel):
     memory: str
     disk: str
+    work_dir: str | None = None
 
 DIST = Path(__file__).resolve().parent.parent / "web_dist"
 
@@ -111,20 +113,26 @@ def create_app() -> FastAPI:
 
     def engine_view() -> dict:
         lim = sql.engine_limits()
+        _, frm = sources.work_dir_from()
+        work = sources.work_dir()
         return {**lim, "machine_memory": sql.machine_memory_bytes(),
-                "default_memory": sql.DEFAULT_MEMORY, "default_disk": sql.DEFAULT_DISK}
+                "default_memory": sql.DEFAULT_MEMORY, "default_disk": sql.DEFAULT_DISK,
+                "work_dir": str(work), "work_dir_from": frm, "default_work_dir": str(sources.APP_DIR / "crosshire-work"),
+                "work_free": shutil.disk_usage(work).free}
 
     @app.get("/api/engine")
     def engine() -> dict:
-        """DuckDB's memory and spill-to-disk limits, where each comes from, and the machine's memory."""
+        """DuckDB's memory and spill-to-disk limits, the work folder, where each comes from, the
+        machine's memory and the work folder drive's free space."""
         return engine_view()
 
     @app.put("/api/engine")
     def set_engine(body: EngineIn) -> dict:
-        """Keep new limits for every DuckDB connection opened from now on. A limit fixed by
-        COMPARE_DUCKDB_MEMORY / COMPARE_DUCKDB_DISK stays fixed: the page cannot change it."""
+        """Keep new limits and work folder for every DuckDB connection, load and run started from now
+        on. A value fixed by COMPARE_DUCKDB_MEMORY / COMPARE_DUCKDB_DISK / COMPARE_WORK_DIR stays
+        fixed: the page cannot change it."""
         try:
-            sql.save_engine_limits(body.memory, body.disk)
+            sql.save_engine_limits(body.memory, body.disk, body.work_dir)
         except ValueError as e:
             raise HTTPException(422, str(e)) from None
         return engine_view()

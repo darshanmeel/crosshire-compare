@@ -1,4 +1,4 @@
-// web/src/keys/keys.test.tsx - the rows page (SPEC §06) and the setup's Rows card.
+// web/src/keys/keys.test.tsx - the rows page and Edit rows on the setup's Rows disclosure.
 import { screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { beforeEach, vi } from "vitest";
@@ -7,7 +7,6 @@ import { ProfileBox, setFreqPicks } from "./ProfileBox";
 import { RowsToReadCard } from "./RowsToReadCard";
 import { BucketCard } from "./BucketCard";
 import { RunSettingsCard } from "./RunSettingsCard";
-import { RowsSummary } from "./RowsSummary";
 import { RowsEditor } from "./RowsEditor";
 import type { KeysView, SetupReady } from "../setup/api";
 import { compareState, json, mount, row, setup, type Call } from "../setup/testkit";
@@ -16,6 +15,9 @@ import { body, view } from "../sources/testkit";
 import { blankForm, type SideView, type SourcesBody } from "../sources/types";
 import { usePick } from "../results/pickStore";
 import { getView, resetView } from "../shell/view";
+import { useAnchor } from "../workbench/anchor";
+import { RowsDisclosure } from "../workbench/RowsDisclosure";
+import { engine } from "../workbench/testkit";
 
 beforeEach(() => { setFreqPicks(null); });
 
@@ -38,6 +40,9 @@ const side = (tag: "A" | "B", over: Partial<SideView> = {}): SideView => view(ta
 const SOURCES = (over: Partial<SourcesBody["sides"]> = {}): SourcesBody => body({
   sides: { A: side("A"), B: side("B"), P: { ...side("A"), tag: "P", loaded: false }, ...over },
   quick_ops: ["=", "!=", "is null"], name_help: { side: "", table: "" }, upload_types: [] });
+const ENGINE = engine();
+/** useAnchor is mounted once in App; the tests that follow an anchor mount it beside the page. */
+function Anchor() { useAnchor(); return null; }
 const FILTERS = { rows: [], rev: "0", columns: ["emp_id", "salary"], apply_to: ["Both", "HR", "PR"], ops: ["="], types: ["auto"], error: "" };
 
 /** fetch answered per path (and method) - "PUT /api/x" before "/api/x"; anything else {}. */
@@ -282,78 +287,64 @@ test("Run settings: Tables as is kept as a compare setting for the next run", as
   await waitFor(() => expect(sent(calls, "/api/compare/settings", "PUT")).toEqual([{ out_fmt: "parquet" }]));
 });
 
-test("the rows page: Downloads' Run settings link opens More on Run settings", async () => {
+test("the rows page: Downloads' Run settings link lands on the visible Run settings card, focus on the work folder", async () => {
   stub({ "/api/setup": () => KEYED, "/api/setup/keys": () => ({ ...KEYS, keys: ["emp_id"], mode: "key" }), "/api/setup/filters": () => FILTERS,
-         "/api/sources": () => SOURCES(), "/api/compare": () => compareState(), "/api/setup/profile": () => null });
+         "/api/sources": () => SOURCES(), "/api/compare": () => compareState(), "/api/setup/profile": () => null, "/api/engine": () => ENGINE });
   const { goToRunSettings } = await import("../results/DownloadsTab");
   goToRunSettings();
   expect(getView()).toMatchObject({ view: "rows", anchor: "rows-run" });
-  mount(<RowsEditor />);
-  const line = await screen.findByText(/not profiled · .* · tables as CSV/);
-  expect(line.closest("details")).toHaveAttribute("open");
-  expect(await screen.findByRole("radiogroup", { name: "Tables as" })).toBeInTheDocument();
+  mount(<><Anchor /><RowsEditor /></>);
+  expect(await screen.findByRole("heading", { name: "Run settings" })).toBeVisible();
+  expect(document.getElementById("rows-run")).toContainElement(await screen.findByRole("radiogroup", { name: "Tables as" }));
+  await waitFor(() => expect(screen.getByLabelText("Work folder")).toHaveFocus());
 }, 15_000);   // the cold dynamic import of DownloadsTab can pass 5s when every file runs at once
 
-// ---- the setup's Rows card and the rows page ------------------------------------------------
-test("the Rows card: hidden until a pair is set up, then the key, no filter, bucket off, and Edit rows", async () => {
-  let ready = false;
-  stub({ "/api/setup": () => (ready ? KEYED : { ready: false, names: ["HR", "PR"] }), "/api/setup/keys": () => KEYS,
-         "/api/setup/filters": () => FILTERS, "/api/sources": () => SOURCES() });
-  mount(<RowsSummary />);
-  await waitFor(() => expect(fetch).toHaveBeenCalled());
-  expect(screen.queryByRole("button", { name: "Edit rows" })).toBeNull();
-  ready = true;
-  resetView();
-  mount(<RowsSummary />);
+// ---- the setup's Rows disclosure and the rows page ------------------------------------------
+test("Edit rows sits on the Rows disclosure's header and opens the rows page, focus on its heading", async () => {
+  stub({ "/api/setup": () => KEYED, "/api/setup/keys": () => ({ ...KEYS, keys: ["emp_id"], mode: "key" }), "/api/setup/filters": () => FILTERS,
+         "/api/sources": () => SOURCES(), "/api/compare": () => compareState(), "/api/setup/profile": () => null, "/api/engine": () => ENGINE });
+  const shown = mount(<RowsDisclosure />);
   const sec = await screen.findByRole("region", { name: "Rows" });
-  expect(within(sec).getByText("emp_id", { selector: "code" })).toBeInTheDocument();
-  expect(await within(sec).findByText("none - all 3,000 and 2,985 rows")).toBeInTheDocument();
-  expect(within(sec).getByText("off")).toBeInTheDocument();
-  await userEvent.click(within(sec).getByRole("button", { name: "Edit rows" }));
-  expect(getView().view).toBe("rows");
+  expect(within(sec).getByRole("button", { name: "Rows" })).toHaveAttribute("aria-expanded", "false");
+  await userEvent.click(within(sec).getByRole("button", { name: "Edit rows" }));      // beside the toggle, the fold stays shut
+  expect(getView()).toMatchObject({ view: "rows", anchor: "rows-top" });
+  shown.unmount();
+  mount(<><Anchor /><RowsEditor /></>);
+  await waitFor(() => expect(screen.getByRole("heading", { level: 2, name: "Rows · how they pair up" })).toHaveFocus());
 });
 
-test("the Rows card without a key says how rows pair, and counts the filters and the cut sides", async () => {
-  stub({ "/api/setup": () => setup(), "/api/setup/keys": () => ({ ...KEYS, nokey_mode: "position" }),
-         "/api/setup/filters": () => ({ ...FILTERS, rows: [{ "Apply to": "Both", Column: "salary", Operator: "=", Value: "1", Type: "auto" }] }),
-         "/api/sources": () => SOURCES({ B: side("B", { rows: 50, cut: "top 50" }) }) });
-  mount(<RowsSummary />);
-  expect(await screen.findByText("by position")).toBeInTheDocument();
-  expect(await screen.findByText("1 filter at compare · PR read to 50 rows")).toBeInTheDocument();
-});
-
-test("the rows page: its parts in order, Back to the setup, and Compare HR against PR starts the run", async () => {
+test("the rows page: its parts in order, no More - Profile both files and Run settings visible - Back to the setup, and Compare from the bar", async () => {
   const calls = stub({ "/api/setup": () => KEYED, "/api/setup/keys": () => ({ ...KEYS, keys: ["emp_id"], mode: "key" }),
                        "/api/setup/filters": () => FILTERS, "/api/sources": () => SOURCES(), "/api/compare": () => compareState(),
-                       "/api/setup/profile": () => null, "POST /api/compare": () => entry("c1", "running", "Comparing…", "Compare") });
+                       "/api/setup/profile": () => null, "/api/engine": () => ENGINE,
+                       "POST /api/compare": () => entry("c1", "running", "Comparing…", "Compare") });
   mount(<RowsEditor />);
   expect(await screen.findByRole("region", { name: "Rows · how they pair up" })).toBeInTheDocument();
+  const nav = screen.getByRole("navigation", { name: "On this page" });
+  expect(within(nav).getAllByRole("link").map((l) => [l.textContent, l.getAttribute("href")])).toEqual(
+    [["Match", "#rows-match"], ["Rows to read", "#rows-read"], ["Filters", "#rows-filters"], ["Profile", "#rows-profile"], ["Run settings", "#rows-run"]]);
+  for (const [, href] of within(nav).getAllByRole("link").map((l) => [l, l.getAttribute("href")!])) expect(document.querySelector(href as string)).not.toBeNull();
   expect(await screen.findByRole("region", { name: "Rows to read from HR" })).toBeInTheDocument();
   expect(screen.getByRole("region", { name: "Rows to read from PR" })).toBeInTheDocument();
   expect(await screen.findByText("Filters at compare")).toBeInTheDocument();
   expect(screen.getByRole("heading", { name: "Profile by bucket" })).toBeInTheDocument();
-  const more = (await screen.findByText(/not profiled · re-run on every change off · profile first off · 1,000 rows per section/)).closest("details")!;
-  expect(more).not.toHaveAttribute("open");                       // no profile held or running: folded, its values on the line
-  await userEvent.click(within(more).getByText("More"));
-  expect(more).toHaveAttribute("open");
-  expect(within(more).getByRole("heading", { name: "Profile both files" })).toBeInTheDocument();
-  expect(await within(more).findByLabelText("Rows to display per section")).toBeInTheDocument();
-  expect(await screen.findByText("1 column on key emp_id · no filters applied")).toBeInTheDocument();
-  await userEvent.click(screen.getByRole("button", { name: "Compare HR against PR" }));
+  expect(screen.queryByText("More")).toBeNull();
+  expect(screen.getByRole("heading", { name: "Profile both files" })).toBeVisible();
+  expect(screen.getByRole("heading", { name: "Run settings" })).toBeVisible();
+  expect(await screen.findByLabelText("Rows to display per section")).toBeVisible();
+  await userEvent.click(await screen.findByRole("button", { name: "Compare HR against PR" }));
   await waitFor(() => expect(calls.some(([u, i]) => u === "/api/compare" && i?.method === "POST")).toBe(true));
   await userEvent.click(screen.getByRole("button", { name: "Back to the setup" }));
   expect(getView()).toMatchObject({ view: "setup", anchor: "rows" });
 });
 
-test("the rows page: More opens by itself when a profile is held, and says so on its line", async () => {
+test("the rows page: a profile held shows in its own card, Profile again on it", async () => {
   const prof = { stale: false, names: ["HR", "PR"], stale_said: "", both: { columns: ["Column"], rows: [["salary"]] },
                  A: { columns: ["Column", "Type", "Nulls", "Distinct"], rows: [["salary", "number", 0, 3000]] },
                  B: { columns: ["Column", "Type", "Nulls", "Distinct"], rows: [["salary", "number", 0, 2985]] }, freq_columns: [], freq_default: [] };
   stub({ "/api/setup": () => KEYED, "/api/setup/keys": () => ({ ...KEYS, keys: ["emp_id"], mode: "key" }), "/api/setup/filters": () => FILTERS,
-         "/api/sources": () => SOURCES(), "/api/compare": () => compareState(), "/api/setup/profile": () => prof,
-         "/api/engine": () => ({ memory: "2GB", disk: "20GB", memory_from: "default", disk_from: "default", machine_memory: 2 ** 34, default_memory: "2GB", default_disk: "20GB" }) });
+         "/api/sources": () => SOURCES(), "/api/compare": () => compareState(), "/api/setup/profile": () => prof, "/api/engine": () => ENGINE });
   mount(<RowsEditor />);
-  const line = await screen.findByText(/^both files profiled · .* · DuckDB 2GB · spill 20GB$/);
-  await waitFor(() => expect(line.closest("details")).toHaveAttribute("open"));
-  expect(screen.getByRole("button", { name: "Profile again" })).toBeInTheDocument();
+  const card = document.getElementById("rows-profile")!;
+  expect(await within(card).findByRole("button", { name: "Profile again" })).toBeVisible();
 });

@@ -322,6 +322,7 @@ def run_comparison(A: Side, B: Side, cfg: dict, opts: ReadOptions, sig: str = ""
             res = hash_compare(con, cfg, folder, say)
         else:
             res = engine_compare(con, cfg, folder, out, keys, say)
+            drop_engine_tables(con)
         res.rows_left_read = res.rows_left_read or n_a
         res.rows_right_read = res.rows_right_read or n_b
         res.set_aside_left, res.set_aside_right = A.set_aside_rows, B.set_aside_rows
@@ -383,7 +384,7 @@ def engine_compare(con, cfg: dict, folder: Path, out: Path, keys: list[str], say
         "left_filter_sql": filter_sql(cfg["left_filters"]) or None,
         "right_filter_sql": filter_sql(cfg["right_filters"]) or None,
         "html_limit": ENGINE_HTML_ROWS,      # the rows shown on screen are display-only
-        "html_all_limit": ENGINE_HTML_ROWS,
+        "html_all_limit": 0,                 # its "all rows" tab re-joins every row: most of a run's spill
         "write_empty": True,                 # the fixed file set: empty tables keep their header
         "mode": "key" if keys else "row_number",
         "case_insensitive_columns": False,   # our views already carry the exact canonical names
@@ -394,6 +395,16 @@ def engine_compare(con, cfg: dict, folder: Path, out: Path, keys: list[str], say
     res = Outcome.from_engine(csvdiff.CsvDiff(con).compare(spec, out))
     res.mode = "key" if keys else "position"
     return res
+
+
+def drop_engine_tables(con) -> None:
+    """The engine's working tables (__l_raw, __joined, __cells, ...) - several copies of both sides,
+    held on the run's connection for as long as its results are open. Its files are written by
+    now, and every follow-up reads src_a / src_b, cmp_l / cmp_r and those files."""
+    for kind, col in (("VIEW", "view_name"), ("TABLE", "table_name")):
+        for (name,) in con.execute(f"SELECT {col} FROM duckdb_{kind.lower()}s() "
+                                   f"WHERE temporary AND starts_with({col}, '__')").fetchall():
+            con.execute(f"DROP {kind} IF EXISTS {ident(name)}")
 
 
 def hash_compare(con, cfg: dict, folder: Path, say) -> Outcome:

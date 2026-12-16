@@ -21,7 +21,7 @@ import duckdb
 import pandas as pd
 
 from .sources import Side, out_dir, set_aside_view, slug, work_dir
-from .sql import lit
+from .sql import lit, scratch
 
 SCHEMA_VERSION = 1
 SUMMARY_COLUMNS = ["schema_version", "run_id", "started_at", "pair", "left", "right", "mode", "keys",
@@ -248,7 +248,7 @@ def parquet_copy(run: dict, table: str) -> Path | None:
     if not src.exists():
         return None
     dst = folder / f"{pair}__{table}.parquet"
-    con = duckdb.connect()
+    con = scratch(ordered=True)         # rows in the CSV's order; a big CSV spills into the work folder, within the limits
     con.execute(f"COPY (SELECT * FROM read_csv({lit(str(src))}, all_varchar=true, header=true, quote='\"', escape='\"')) "
                 f"TO {lit(str(dst))} (FORMAT PARQUET)")
     con.close()
@@ -297,9 +297,12 @@ def save_target(folder_text: str, run: dict) -> Path:
 
 
 def sweep_work_dir(keep_hours: float | None = None) -> int:
-    """Remove run folders, zips, uploads, snapshots and fetches older than COMPARE_KEEP_HOURS (24)."""
+    """Remove run folders, zips, uploads, snapshots and fetches older than COMPARE_KEEP_HOURS (24),
+    and every DuckDB spill folder - called once per start, when no connection is open, so what is
+    there was left by a crash or a killed server."""
     hours = keep_hours if keep_hours is not None else float(os.environ.get("COMPARE_KEEP_HOURS", "24") or 24)
     cutoff = time.time() - hours * 3600
+    shutil.rmtree(work_dir() / "duckdb", ignore_errors=True)
     n = 0
     for p in work_dir().iterdir():
         if "__" not in p.name and not p.name.startswith(SWEEP_PREFIXES):

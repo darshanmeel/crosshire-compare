@@ -116,7 +116,8 @@ def state_view(ws: Workspace) -> dict:
             "settings": {k: s[k] for k in PAGE_SETTINGS}, "filter_error": p.filter_error, "sig": _short(p.sig),
             "stale": stale, "busy": running(ws),
             "said": [{"tone": t, "text": x} for t, x in ws.data.get("compare_said") or []],
-            "run": run_view(run, stale, (p.NA, p.NB)) if run else None}
+            "run": run_view(run, stale, (p.NA, p.NB)) if run else None,
+            "auto": ws.data.get("auto_summary")}
 
 
 def report_profile(ws: Workspace) -> dict | None:
@@ -139,6 +140,7 @@ def start_compare(ws: Workspace) -> dict:
     Auto or a config before it has settled the table."""
     def work(ctx: jobs.JobCtx) -> str:
         ws.data["compare_said"] = []
+        ws.data.pop("auto_summary", None)          # Auto's panel goes once a Compare starts
         p = plan(ws)
         problem = GATE_SAID.get(p.gate) or p.filter_error
         if problem:
@@ -165,10 +167,11 @@ def start_compare(ws: Workspace) -> dict:
 
 def start_auto(ws: Workspace) -> dict:
     """Auto as a job: the column table worked out from the data and put in place as a new version
-    (setupws.put_table), its decisions noted in the Log, then a Compare started - it waits for this
-    job's lock, and compares what Auto settled on."""
+    (setupws.put_table), its decisions noted in the Log and what it settled on held for the page's
+    Auto panel. Nothing is compared: the person checks, then presses Compare."""
     def work(ctx: jobs.JobCtx) -> int:
         ws.data["compare_said"] = []
+        ws.data.pop("auto_summary", None)
         A, B = side(ws, "A"), side(ws, "B")
         if not (A.loaded and B.loaded):
             raise RuntimeError(LOAD_FIRST)
@@ -186,8 +189,8 @@ def start_auto(ws: Workspace) -> dict:
         if done.profile is not None:
             ws.data["profile"] = done.profile
         jobs.note(ws, "Auto decisions", comparing.decisions_label(done.notes), done.notes)
+        ws.data["auto_summary"] = comparing.auto_summary(done, done.cmap, sw.rev(ws))
         ctx.label = done.label
-        start_compare(ws)
         return len(done.notes)
 
     return jobs.start(ws, "Auto", "Working it out…", work, page="Compare")

@@ -20,6 +20,24 @@ COUNTS = dict(t.split("=") for t in (ROOT / "tests/COUNTS.md").read_text(encodin
               if "=" in t)            # matched=... only_left=... only_right=... diff_rows=... cells=... key=...
 
 
+@pytest.fixture(scope="session", autouse=True)
+def own_folders(tmp_path_factory):
+    """The same for module fixtures and job threads that outlive their test."""
+    base = tmp_path_factory.mktemp("own")
+    with pytest.MonkeyPatch.context() as mp:
+        mp.setenv("COMPARE_SETTINGS", str(base / "settings.json"))
+        mp.setenv("COMPARE_WORK_DIR", str(base / "work"))
+        yield
+
+
+@pytest.fixture(autouse=True)
+def own_settings(tmp_path, monkeypatch):
+    """No test reads or writes the developer's ~/.crosshire-compare/settings.json, or the repo's
+    crosshire-work: a test that wants the default folder unsets COMPARE_WORK_DIR itself."""
+    monkeypatch.setenv("COMPARE_SETTINGS", str(tmp_path / "settings.json"))
+    monkeypatch.setenv("COMPARE_WORK_DIR", str(tmp_path / "work"))
+
+
 def isolated_env(monkeypatch, tmp_path):
     """Work, output and connections under tmp_path, and no COMPARE_* setting of the developer's."""
     monkeypatch.setenv("COMPARE_WORK_DIR", str(tmp_path / "work"))

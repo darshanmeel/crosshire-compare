@@ -1,13 +1,14 @@
 // web/src/columns/ColumnTable.tsx - the pairing board (SPEC §04): one row per pair, then the columns one
 // side alone has, muted, at the bottom (the server sorts them so). Every control writes one cell of
 // the column table (POST /api/setup/cell); the server makes the table whole again and sends it back.
-import { useRef, useState } from "react";
+import { useEffect, useId, useLayoutEffect, useRef, useState, type RefObject } from "react";
 import { useVirtualizer } from "@tanstack/react-virtual";
-import { usePossibleTypes, type Editable, type PossibleType, type Row, type SetupReady } from "../setup/api";
+import type { Editable, PossibleTypes, Row, SetupReady } from "../setup/api";
 import { setView } from "../shell/view";
 import { Icon } from "../ui/icons";
 import { CommitInput, LinkButton, Seg } from "../ui/kit";
 import { caseText, isText, originOf, paired, roleOf, specIndex, stepsLine, type Role } from "./pairing";
+import { couldBeWays, DECISION_TITLE, needsDecision } from "./tableView";
 
 /** Past this many rows only the rows in sight are drawn - a pair of wide files has hundreds. */
 export const VIRTUAL_FROM = 200;
@@ -67,27 +68,63 @@ function Detail({ row, i, s, busy, edit }: { row: Row; i: number; s: SetupReady;
   );
 }
 
-/** Every other way this pair's values could be read: a click reads it so; a date spelling opens its Values page to name the format. */
-function CouldBe({ row, i, s, si, busy, edit }: { row: Row; i: number; s: SetupReady; si: number; busy: boolean; edit: Edit }) {
-  const p = usePossibleTypes(JSON.stringify(s.columns)).data;
-  const a: PossibleType[] = p?.A?.[row["A column"]] ?? [], b: PossibleType[] = p?.B?.[row["B column"]] ?? [];
-  const ways = [...new Map([...a, ...b].map((w) => [w.label, w])).values()].filter((w) => w.format || w.type !== row.Type);
-  if (!ways.length || (ways.length === 1 && ways[0].type === "text")) return null;
+/** Every other way this pair's values could be read, behind one chip: a click reads it so; a date
+ *  spelling opens its Values page to name the format. Escape or a click away closes it. */
+function CouldBe({ row, i, si, ways, busy, edit, typeRef }: {
+  row: Row; i: number; si: number; ways: PossibleTypes | undefined; busy: boolean; edit: Edit; typeRef: RefObject<HTMLSelectElement | null>;
+}) {
+  const [open, setOpen] = useState(false);
+  const [at, setAt] = useState({ top: 0, left: 0 });
+  const box = useRef<HTMLDivElement>(null), chip = useRef<HTMLButtonElement>(null);
+  const id = useId();
+  useEffect(() => {
+    if (!open) return;
+    const away = (e: MouseEvent) => { if (!box.current?.contains(e.target as Node)) setOpen(false); };
+    const key = (e: KeyboardEvent) => { if (e.key === "Escape") { setOpen(false); chip.current?.focus(); } };
+    const gone = () => setOpen(false);       // the popover is fixed under the chip, so a scroll closes it
+    addEventListener("mousedown", away);
+    addEventListener("keydown", key);
+    addEventListener("scroll", gone, true);
+    return () => { removeEventListener("mousedown", away); removeEventListener("keydown", key); removeEventListener("scroll", gone, true); };
+  }, [open]);
+  const toggle = () => {
+    const r = chip.current?.getBoundingClientRect();
+    if (r) setAt({ top: r.bottom + 4, left: r.left });
+    setOpen(!open);
+  };
+  const list = couldBeWays(row, ways);
+  if (!list.length) return null;
+  const name = row["Common name"];
   return (
-    <div className="cols-could">
-      <span className="lbl">could be</span>
-      {ways.map((w) => (
-        <button key={w.label} type="button" disabled={busy} aria-label={`Read ${row["Common name"]} as ${w.label}`}
-                title={w.format ? `Reads as ${w.format} - opens this pair's steps to set the format` : `Read as ${w.type}`}
-                onClick={() => { if (w.type !== row.Type) edit(i, "Type", w.type); if (w.format && si >= 0) setView({ view: "values", pair: si }); }}>{w.label}</button>
-      ))}
+    <div className="cols-could" ref={box}>
+      <button ref={chip} type="button" className="cols-could-chip" aria-haspopup="dialog" aria-expanded={open} aria-controls={id}
+              aria-label={`Types ${name} could be`} onClick={toggle}>
+        could be {list.length}<Icon name="chevron" size="sm" />
+      </button>
+      {open && (
+        <div className="cols-could-pop" id={id} role="dialog" aria-label={`Types ${name} could be`} style={at}>
+          {list.map((w) => (
+            <button key={w.label} type="button" disabled={busy} aria-label={`Read ${name} as ${w.label}`}
+                    title={w.format ? `Reads as ${w.format} - opens this pair's steps to set the format` : `Read as ${w.type}`}
+                    onClick={() => {
+                      setOpen(false);
+                      typeRef.current?.focus();
+                      if (w.type !== row.Type) edit(i, "Type", w.type);
+                      if (w.format && si >= 0) setView({ view: "values", pair: si });
+                    }}>{w.label}</button>
+          ))}
+        </div>
+      )}
     </div>
   );
 }
 
-function PairRow({ row, i, s, busy, edit, setRole, open, toggle }: {
+function PairRow({ row, i, s, busy, edit, setRole, open, toggle, ways, byAuto }: {
   row: Row; i: number; s: SetupReady; busy: boolean; edit: Edit; setRole: (i: number, r: Role) => void; open: boolean; toggle: () => void;
+  ways: PossibleTypes | undefined; byAuto: boolean;
 }) {
+  const typeRef = useRef<HTMLSelectElement>(null);
+  const why = needsDecision(row, ways);
   const both = paired(row);
   const o = originOf(row, s.names);
   const si = specIndex(s, row);
@@ -100,16 +137,18 @@ function PairRow({ row, i, s, busy, edit, setRole, open, toggle }: {
         <Seg mini label={`Role, row ${i + 1}`} value={role} onChange={(v) => setRole(i, v)}
              options={[{ label: "Key", value: "key", disabled: busy || !both }, { label: "Compare", value: "compare", disabled: busy || !both },
                        { label: "Skip", value: "skip", disabled: busy || !both }]} />
+        {why && <span className="cols-dot" title={DECISION_TITLE[why]}><i aria-hidden="true" /><span className="sr-only">needs a decision</span></span>}
       </td>
       <td data-label={`${s.names[0]} column`}><ColumnPick side="A" row={row} i={i} s={s} busy={busy} edit={edit} /></td>
       <td className="swap ph-gone"><Icon name="swap" size="sm" /></td>
       <td data-label={`${s.names[1]} column`}><ColumnPick side="B" row={row} i={i} s={s} busy={busy} edit={edit} /></td>
-      <td data-label="Read as">
-        <select className="sel type" aria-label={`Type, row ${i + 1}`} value={row.Type} disabled={busy}
+      <td className="cols-readas" data-label="Read as">
+        <select ref={typeRef} className="sel type" aria-label={`Type, row ${i + 1}`} value={row.Type} disabled={busy}
                 onChange={(e) => edit(i, "Type", e.target.value)}>
           {s.types.map((t) => <option key={t}>{t}</option>)}
         </select>
-        <CouldBe row={row} i={i} s={s} si={si} busy={busy} edit={edit} />
+        {byAuto && <Icon name="sparkle" size="sm" label="Set by Auto" className="icon sm cols-auto" />}
+        <CouldBe row={row} i={i} si={si} ways={ways} busy={busy} edit={edit} typeRef={typeRef} />
       </td>
       <td className="cols-steps" data-label="Transform">
         {both && si >= 0 && (steps
@@ -136,26 +175,41 @@ function PairRow({ row, i, s, busy, edit, setRole, open, toggle }: {
   );
 }
 
-/** The pairing board: every column from either file, a row a pair or a column on one side alone. */
-export function ColumnTable({ s, busy, edit, setRole }: { s: SetupReady; busy: boolean; edit: Edit; setRole: (i: number, r: Role) => void }) {
+/** The scroll box the table lives in: the workbench's right area, or the table's own box. */
+const scroller = (el: HTMLElement | null) => (el?.closest<HTMLElement>("#wb-main") ?? el);
+
+/** The pairing board: every column from either file, a row a pair or a column on one side alone.
+ *  `order` holds the rows to draw, as indexes into s.rows, so every name keeps the row's own number. */
+export function ColumnTable({ s, busy, edit, setRole, order, byName, ways, autoTypes }: {
+  s: SetupReady; busy: boolean; edit: Edit; setRole: (i: number, r: Role) => void;
+  order: number[]; byName: boolean; ways: PossibleTypes | undefined; autoTypes: Set<string>;
+}) {
   const [NA, NB] = s.names;
   const box = useRef<HTMLDivElement>(null);
   const [open, setOpen] = useState<Set<string>>(new Set());
+  const [margin, setMargin] = useState(0);
   const keyOf = (r: Row) => `${r["A column"]}\u0000${r["B column"]}`;
-  const virtual = s.rows.length >= VIRTUAL_FROM;
-  const v = useVirtualizer({ count: s.rows.length, getScrollElement: () => box.current, estimateSize: () => ROW_PX,
-                             overscan: 12, enabled: virtual });
+  const virtual = order.length >= VIRTUAL_FROM;
+  // the rows start below whatever sits above the table in the shared scroll box, and below the head
+  useLayoutEffect(() => {
+    const el = box.current, sc = scroller(el);
+    if (!virtual || !el || !sc) return;
+    const head = el.querySelector("thead")?.getBoundingClientRect().height ?? 0;
+    const m = (sc === el ? 0 : el.getBoundingClientRect().top - sc.getBoundingClientRect().top + sc.scrollTop) + head;
+    if (Math.abs(m - margin) > 1) setMargin(m);
+  });
+  const v = useVirtualizer({ count: order.length, getScrollElement: () => scroller(box.current), estimateSize: () => ROW_PX,
+                             overscan: 12, enabled: virtual, scrollMargin: margin });
   const items = virtual ? v.getVirtualItems() : null;
-  const shown = items ? items.map((it) => it.index) : s.rows.map((_, i) => i);
-  const top = items?.length ? items[0].start : 0;
-  const bottom = items?.length ? v.getTotalSize() - items[items.length - 1].end : 0;
-  const tall = s.rows.length > 13;
+  const shown = items ? items.map((it) => it.index) : order.map((_, n) => n);
+  const top = items?.length ? items[0].start - margin : 0;
+  const bottom = items?.length ? v.getTotalSize() - (items[items.length - 1].end - margin) : 0;
   return (
-    <div className={tall ? "tblwrap cols-wrap tall" : "tblwrap cols-wrap"} ref={box} aria-busy={busy}>
+    <div className="tblwrap cols-wrap" ref={box} aria-busy={busy}>
       <table className="tbl cols-tbl cards" aria-label="Column table">
         <thead><tr>
           <th className="w-role" title={HELP.role}>Role</th>
-          <th className="w-col"><span className="sw a" />{NA} column</th>
+          <th className="w-col" aria-sort={byName ? "ascending" : undefined}><span className="sw a" />{NA} column</th>
           <th className="w-swap"><span className="sr-only">pairs with</span></th>
           <th className="w-col"><span className="sw b" />{NB} column</th>
           <th className="w-type" title={HELP.type}>Read as</th>
@@ -165,14 +219,16 @@ export function ColumnTable({ s, busy, edit, setRole }: { s: SetupReady; busy: b
           <th className="w-more"><span className="sr-only">More</span></th>
         </tr></thead>
         {top > 0 && <tbody><tr style={{ height: top }} /></tbody>}
-        {shown.map((i) => {
+        {shown.map((n) => {
+          const i = order[n];
           const row = s.rows[i];
           const k = keyOf(row);
           const isOpen = open.has(k);
-          const toggle = () => setOpen((o) => { const n = new Set(o); if (n.has(k)) n.delete(k); else n.add(k); return n; });
+          const toggle = () => setOpen((o) => { const x = new Set(o); if (x.has(k)) x.delete(k); else x.add(k); return x; });
+          const byAuto = autoTypes.has(row["Common name"]) || autoTypes.has(row["A column"]) || autoTypes.has(row["B column"]);
           return (
-            <tbody key={k + i} data-index={i} ref={virtual ? v.measureElement : undefined}>
-              <PairRow row={row} i={i} s={s} busy={busy} edit={edit} setRole={setRole} open={isOpen} toggle={toggle} />
+            <tbody key={k + i} data-index={n} ref={virtual ? v.measureElement : undefined}>
+              <PairRow row={row} i={i} s={s} busy={busy} edit={edit} setRole={setRole} open={isOpen} toggle={toggle} ways={ways} byAuto={byAuto} />
               {isOpen && <Detail row={row} i={i} s={s} busy={busy} edit={edit} />}
             </tbody>
           );

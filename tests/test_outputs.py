@@ -237,11 +237,14 @@ def test_sweep(tmp_path, monkeypatch):
     old_upload = tmp_path / "cmp_A_1_x.csv"
     old_upload.write_text("a")
     os.utime(old_upload, (stale, stale))
-    keep_dir = tmp_path / "duckdb"
-    keep_dir.mkdir()
-    os.utime(keep_dir, (stale, stale))
+    spill = tmp_path / "duckdb" / "0a1b"            # a spill folder a crash left, however new
+    spill.mkdir(parents=True)
+    (spill / "duckdb_temp_storage_DEFAULT-0.tmp").write_bytes(b"x")
+    keep = tmp_path / "notes.txt"
+    keep.write_text("mine")
+    os.utime(keep, (stale, stale))
     new = tmp_path / "a_compare_b__20260915-000000"
     new.mkdir()
     assert out.sweep_work_dir(24) == 3
     assert not old.exists() and not old_zip.exists() and not old_upload.exists()
-    assert new.exists() and keep_dir.exists()
+    assert new.exists() and keep.exists() and not (tmp_path / "duckdb").exists()

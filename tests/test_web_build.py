@@ -17,7 +17,7 @@ def source_hash(root: Path) -> str:
     """The same sha256 web/scripts/source-hash.mjs writes after a build: the top files and what git
     tracks under src/, so a scratch file there changes nothing."""
     out = subprocess.run(["git", "ls-files", "-z", "--", "src"], cwd=root, capture_output=True, check=True).stdout
-    tracked = [n for n in out.decode("utf-8").split("\0") if n]
+    tracked = [n for n in out.decode("utf-8").split("\0") if n and (root / n).exists()]   # deleted, not yet committed: left out
     h = hashlib.sha256()
     for rel in sorted([*_TOP, *tracked]):
         h.update((rel + "\n").encode())

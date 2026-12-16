@@ -112,8 +112,7 @@ def test_keycompare_before_a_run_and_after_one(c):
 
     e = wait(c, c.post("/api/auto", headers=W).json())
     assert e["state"] == "done", e
-    log = c.get("/api/log").json()["entries"]
-    done = wait(c, next(x for x in log if x["kind"] == "Compare"))
+    done = wait(c, c.post("/api/compare", headers=W).json())          # Auto stops; Compare is pressed
     assert done["state"] == "done", done
     k = c.get("/api/profiling/keycompare", params={"column": "EmployeeId"}).json()
     assert k["names"] == ["HR", "Payroll"] and k["stale"] is False

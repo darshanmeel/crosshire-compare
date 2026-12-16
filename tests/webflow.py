@@ -39,7 +39,7 @@ ROUTES: dict[str, tuple[str, str]] = {
     # phase 4 (routes_compare.py, routes_results.py, routes_downloads.py)
     "state":        ("GET",  "/api/compare"),                     # gate, strip, settings, stale, run{id, pair, keys...}
     "page_settings": ("PUT", "/api/compare/settings"),            # display_rows, auto_rerun, out_fmt, auto_profile
-    "auto":         ("POST", "/api/auto"),                        # Auto (a job, then Compare)
+    "auto":         ("POST", "/api/auto"),                        # Auto (a job; it does not compare)
     "compare":      ("POST", "/api/compare"),                     # Compare (a job)
     "summary":      ("GET",  "/api/results/{run_id}/summary"),    # Summary: counts, ledger{columns, rows}, tones
     "columns_view": ("GET",  "/api/results/{run_id}/columns"),    # Columns & values
@@ -113,7 +113,7 @@ def wait(f: Flow, entry: dict, seconds: float = 600) -> dict:
 
 
 def settle(f: Flow, seconds: float = 600) -> None:
-    """Until no job in the Log runs - Auto starts Compare when it is done, a config starts both."""
+    """Until no job in the Log runs - a config starts a Compare when it is done."""
     t0 = time.time()
     while any(e["state"] == "running" for e in f.get("/api/log").json()["entries"]):
         assert time.time() - t0 < seconds, "a job is still running"
@@ -151,13 +151,13 @@ def run(f: Flow) -> dict:
 
 
 def auto(f: Flow, profile: bool = False) -> dict:
-    """Auto, with or without its profile tick, through to the Compare it starts."""
+    """Auto, with or without its profile tick, then Compare on what it settled on."""
     f.call("page_settings", {"auto_profile": profile})
     r = f.call("auto")
     assert r.status_code == 200, r.text
     assert wait(f, r.json())["state"] == "done"
     settle(f)
-    return run(f)
+    return compare(f)
 
 
 def compare(f: Flow) -> dict:

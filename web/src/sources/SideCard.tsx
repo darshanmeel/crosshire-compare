@@ -2,17 +2,22 @@
 // reads (P), as a card (screens 01, 03, 04, 14, 15): badge, Name and status; the source choice; the
 // upload, path or database box; delimiter, header, Rows to read and Advanced; Load; and once loaded a
 // foot that says what was read with its first 10 rows a click away. The region is "File A" / "File B"
-// / "File" - the e2e runs find the side by it.
+// / "File" - the e2e runs find the side by it. On the Compare page a loaded side is a compact card:
+// name and status, the file, its counts and how it was read, warn chips, and Rows to read, Preview,
+// Columns (N) and Show details - which opens the full card body in place.
 import { useEffect, useId, useRef, useState, type KeyboardEvent, type ReactNode } from "react";
 import { keepPreviousData, useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { api, errorText, type Meta } from "../api/client";
-import { Button, ErrorNote, LinkButton, Pill, SideBadge, type Tone } from "../ui/kit";
+import { Icon } from "../ui/icons";
+import { Button, Drawer, ErrorNote, LinkButton, Pill, SideBadge, num, plural, type Tone } from "../ui/kit";
 import { marks } from "../ui/marks";
 import { DatabaseBox, FetchCap, useDbSide } from "./DatabaseBox";
 import { getForm, setForm, useSideForm } from "./formStore";
-import { LoadedLine } from "./LoadedLine";
-import { boxAfterLoad } from "./names";
-import { changedSinceLoad, loadTime, noteLoadTime, pickChangedSinceLoad, secs } from "./loadTime";
+import { ColumnNames } from "./ColumnNames";
+import { LoadedFacts, LoadedLine } from "./LoadedLine";
+import { boxAfterLoad, sideName } from "./names";
+import { LoadError, NoteLine } from "./NoteLine";
+import { changedSinceLoad, loadTime, noteLoadTime, pickChangedSinceLoad, secs, setLoadStatus } from "./loadTime";
 import { PathBox } from "./PathBox";
 import { PreviewTable } from "./PreviewTable";
 import { RowsToRead, rowsSummary } from "./RowsToRead";
@@ -30,6 +35,7 @@ function picked(f: SideForm, view?: SideView): boolean {
 }
 
 type Open = "rows" | "advanced" | null;
+type Fold = "cols" | "aside" | "warnings" | null;      // what the compact card opens under its lines
 
 /** The line beside an empty card's Load button: where else a table can come from. */
 function loadHint(tag: Tag, f: SideForm, meta: Meta): ReactNode {
@@ -84,6 +90,8 @@ export function SideCard({ tag, meta, compact = false, extra }: { tag: Tag; meta
   const [said, setSaid] = useState<{ warnings: string[]; error: string }>({ warnings: [], error: "" });
   const [open, setOpen] = useState<Open>(null);
   const [preview, setPreview] = useState(false);
+  const [details, setDetails] = useState(false);
+  const [fold, setFold] = useState<Fold>(null);
   const [uploading, setUploading] = useState(false);
   const asked = loadBody(f);
   const askedNow = JSON.stringify(asked);
@@ -118,16 +126,20 @@ export function SideCard({ tag, meta, compact = false, extra }: { tag: Tag; meta
     : loaded ? ["ok", took != null ? `Loaded · ${secs(took)}` : "Loaded"]
     : ["idle", "Not loaded"];
   const title = single ? "File" : `File ${tag}`;
+  const busyNow = load.isPending || uploading || db.fetching;
+  useEffect(() => { setLoadStatus(tag, busyNow ? "loading" : said.error || db.err ? "error" : ""); }, [tag, busyNow, said.error, db.err]);
+  // the Compare page's loaded side: four lines; not loaded, loading or failed, the full card
+  const brief = !compact && !single && loaded && !busyNow && !said.error && !db.err;
+  const name = sideName(tag, f.name, view);
   const toggle = (o: Exclude<Open, null>) => setOpen((now) => (now === o ? null : o));
   const dbInline = f.how === "database" && !compact;      // the snapshot tick sits in the options row (screen 03)
 
-  const choice = <SourceChoice tag={tag} value={f.how} onChange={(h) => set({ how: h })} />;
-  const toggles = <>
-    <LinkButton iconAfter="chevron" aria-expanded={open === "rows"} aria-controls={`${id}-rows`} onClick={() => toggle("rows")}
-                className={open === "rows" ? "open" : undefined}>Rows to read: {rowsSummary(f)}</LinkButton>
-    <LinkButton iconAfter="chevron" aria-expanded={open === "advanced"} aria-controls={`${id}-adv`} onClick={() => toggle("advanced")}
-                className={open === "advanced" ? "open" : undefined}>Advanced</LinkButton>
-  </>;
+  const choice = <SourceChoice tag={tag} name={name} value={f.how} onChange={(h) => set({ how: h })} />;
+  const rowsBtn = <LinkButton iconAfter="chevron" aria-expanded={open === "rows"} aria-controls={`${id}-rows`} onClick={() => toggle("rows")}
+                              className={open === "rows" ? "open" : undefined}>Rows to read: {rowsSummary(f)}</LinkButton>;
+  const advBtn = <LinkButton iconAfter="chevron" aria-expanded={open === "advanced"} aria-controls={`${id}-adv`} onClick={() => toggle("advanced")}
+                             className={open === "advanced" ? "open" : undefined}>Advanced</LinkButton>;
+  const toggles = <>{rowsBtn}{advBtn}</>;
   const header = <label className="check"><input type="checkbox" aria-label="First row is a header" checked={f.header}
                                                  onChange={(e) => set({ header: e.target.checked })} />First row is a header</label>;
   // how the file is read, where the delimiter sat: a CSV's delimiter, header and lines to skip; an
@@ -207,32 +219,103 @@ export function SideCard({ tag, meta, compact = false, extra }: { tag: Tag; meta
         )}
         {f.how === "database" && <FetchCap tag={tag} db={db} />}
         {!dbInline && snapshot(false)}
-        {!compact && loaded && !dirty && <div className="row">{loadBtn(false, true)}</div>}
+        {!compact && !brief && loaded && !dirty && !said.error && <div className="row">{loadBtn(false, true)}</div>}
       </div>
     )}
   </>;
+
+  const nameBox = <>
+    <label className="lbl" htmlFor={`${id}-name`}>Name</label>
+    <input id={`${id}-name`} type="text" className="in name" aria-label="Name" value={f.name}
+           title={single ? src?.name_help?.table : src?.name_help?.side} onChange={(e) => set({ name: e.target.value })} />
+  </>;
+  const boxes = <>
+    {f.how === "upload" && <UploadBox tag={tag} staged={view?.staged ?? ""} types={src?.upload_types ?? []} onBusy={setUploading}
+                                 uploaded={loaded && !view!.is_database && !!view!.staged && view!.label === view!.staged} />}
+    {f.how === "path" && <PathBox tag={tag} meta={meta} />}
+    {f.how === "database" && <DatabaseBox tag={tag} db={db} />}
+    {schema.error && <ErrorNote>{(schema.error as Error).message}</ErrorNote>}
+    {ready && schema.data?.error && <ErrorNote>{schema.data.error}</ErrorNote>}
+    {newCols && (
+      <p className="caption cols-found">{cols.length} columns: {cols.slice(0, 12).join(", ")}{cols.length > 12 ? ` … +${cols.length - 12} more` : ""}</p>
+    )}
+  </>;
+
+  if (brief && view) {
+    const warnings = said.warnings.length + view.notes.length;
+    const flip = (o: Exclude<Fold, null>) => setFold((now) => (now === o ? null : o));
+    const path = f.how === "path" ? (f.folder ? `${f.folder}: ${f.file}` : f.path) : "";
+    return (
+      <section className={`card side-card brief side-${tag.toLowerCase()}`} aria-label={title}>
+        <div className="card-head">
+          <SideBadge side={tag} />{nameBox}<span className="grow" />
+          <Pill tone={tone} role="status">{status}</Pill>
+        </div>
+        <LoadedFacts tag={tag} view={view} form={f} sheet={isExcel ? sheetRead : ""} path={path} otherBox={other.name} otherView={src?.sides?.[otherTag]} />
+        {(view.set_aside || dirty || warnings > 0) && (
+          <div className="src-chips">
+            {view.set_aside && (
+              <button type="button" className="src-chip" aria-expanded={fold === "aside"} aria-controls={`${id}-aside`} onClick={() => flip("aside")}>
+                <Icon name="alert" size="sm" />{plural(view.set_aside.rows, "row")} set aside
+              </button>
+            )}
+            {dirty && !details && (
+              <button type="button" className="src-chip" aria-controls={`${id}-details`} onClick={() => setDetails(true)}>
+                <Icon name="alert" size="sm" />changed - Load again
+              </button>
+            )}
+            {warnings > 0 && (
+              <button type="button" className="src-chip" aria-expanded={fold === "warnings"} aria-controls={`${id}-warn`} onClick={() => flip("warnings")}>
+                <Icon name="alert" size="sm" />{plural(warnings, "warning")}
+              </button>
+            )}
+          </div>
+        )}
+        <div className="src-acts">
+          {rowsBtn}
+          <LinkButton onClick={() => setPreview(true)}>Preview 10 rows</LinkButton>
+          <LinkButton iconAfter="chevron" aria-label={`Column names (${view.columns.length})`} aria-expanded={fold === "cols"} aria-controls={`${id}-cols`}
+                      className={fold === "cols" ? "open" : undefined} onClick={() => flip("cols")}>Columns ({num(view.columns.length)})</LinkButton>
+          <LinkButton iconAfter="chevron" aria-expanded={details} aria-controls={`${id}-details`} className={details ? "open" : undefined}
+                      onClick={() => setDetails(!details)}>{details ? "Hide details" : "Show details"}</LinkButton>
+        </div>
+        {open === "rows" && panels}
+        {fold === "cols" && <ColumnNames id={`${id}-cols`} side={name} names={view.columns} />}
+        {fold === "aside" && view.set_aside && <div id={`${id}-aside`}><SetAside tag={tag} info={view.set_aside} startOpen /></div>}
+        {fold === "warnings" && (
+          <div id={`${id}-warn`} className="src-warn">
+            {said.warnings.map((w, i) => <div key={i} className="note warning">{marks(w)}</div>)}
+            {view.notes.map((n, i) => <NoteLine key={i} note={n} />)}
+          </div>
+        )}
+        {details && (
+          <div id={`${id}-details`} className="src-details">
+            {choice}
+            {boxes}
+            <div className="row spread opts">{delimiter}{dbInline && snapshot(true)}<span className="grow" />{advBtn}</div>
+            {open === "advanced" && panels}
+            <div className="row load-row">
+              {loadBtn(false, !dirty)}
+              {dirty && <span className="hint">The choices above changed since the last Load</span>}
+            </div>
+          </div>
+        )}
+        {preview && <Drawer title={`Preview of ${name}`} onClose={() => setPreview(false)}><PreviewTable tag={tag} /></Drawer>}
+      </section>
+    );
+  }
 
   return (
     <section className={["card", "side-card", compact && "compact"].filter(Boolean).join(" ")} aria-label={title}>
       <div className="card-head">
         <SideBadge side={tag} />
-        <label className="lbl" htmlFor={`${id}-name`}>Name</label>
-        <input id={`${id}-name`} type="text" className="in name" aria-label="Name" value={f.name}
-               title={single ? src?.name_help?.table : src?.name_help?.side} onChange={(e) => set({ name: e.target.value })} />
+        {nameBox}
         {compact && choice}
         <span className="grow" />
         <Pill tone={tone} role="status">{status}</Pill>
       </div>
       {!compact && choice}
-      {f.how === "upload" && <UploadBox tag={tag} staged={view?.staged ?? ""} types={src?.upload_types ?? []} onBusy={setUploading}
-                                   uploaded={loaded && !view!.is_database && !!view!.staged && view!.label === view!.staged} />}
-      {f.how === "path" && <PathBox tag={tag} meta={meta} />}
-      {f.how === "database" && <DatabaseBox tag={tag} db={db} />}
-      {schema.error && <ErrorNote>{(schema.error as Error).message}</ErrorNote>}
-      {ready && schema.data?.error && <ErrorNote>{schema.data.error}</ErrorNote>}
-      {newCols && (
-        <p className="caption cols-found">{cols.length} columns: {cols.slice(0, 12).join(", ")}{cols.length > 12 ? ` … +${cols.length - 12} more` : ""}</p>
-      )}
+      {boxes}
       {!compact && <>
         <div className="row spread opts">
           {delimiter}
@@ -241,14 +324,14 @@ export function SideCard({ tag, meta, compact = false, extra }: { tag: Tag; meta
           {toggles}
         </div>
         {panels}
-        {(!loaded || dirty) && (
+        {(!loaded || dirty || !!said.error) && (            // a failed Load again: Load stays in reach
           <div className="row load-row">
             {loadBtn(false)}
-            <span className="hint">{loaded ? <>The choices above changed since the last Load</> : loadHint(tag, f, meta)}</span>
+            {(!loaded || dirty) && <span className="hint">{loaded ? <>The choices above changed since the last Load</> : loadHint(tag, f, meta)}</span>}
           </div>
         )}
       </>}
-      {said.error && <ErrorNote>{said.error}</ErrorNote>}
+      {said.error && <LoadError text={said.error} />}
       {said.warnings.map((w, i) => <div key={i} className="note warning">{marks(w)}</div>)}
       {loaded && view && (
         <LoadedLine tag={tag} view={view} sheet={isExcel ? sheetRead : ""} box={f.name} otherBox={other.name} otherView={src?.sides?.[otherTag]}

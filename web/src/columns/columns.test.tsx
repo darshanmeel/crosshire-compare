@@ -1,10 +1,11 @@
-import { screen, waitFor, within } from "@testing-library/react";
+import { act, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { vi } from "vitest";
 import { ColumnsSection } from "./ColumnsSection";
 import { VIRTUAL_FROM } from "./ColumnTable";
 import { plainStep } from "./pairing";
 import { getView } from "../shell/view";
+import { setColumnView } from "./tableView";
 import { IDLE, json, mount, row, setup, type Call } from "../setup/testkit";
 import type { SetupView } from "../setup/api";
 
@@ -17,7 +18,7 @@ function stub(view: SetupView, answer: (url: string, init?: RequestInit) => unkn
     if (url === "/api/compare") return json(extra.compare ?? IDLE.compare);
     if (url === "/api/log") return json(extra.log ?? IDLE.log);
     if (url === "/api/setup" && (!init?.method || init.method === "GET")) return json(view);
-    const a = answer(url, init);
+    const a = await answer(url, init);
     return a instanceof Response ? a : json(a);
   }));
   return calls;
@@ -26,6 +27,8 @@ const writes = (calls: Call[], url: string) => calls.filter(([u, i]) => u === ur
 const sent = (calls: Call[], url: string, n = 0) => JSON.parse(writes(calls, url)[n][1]!.body as string);
 const reads = (calls: Call[]) => calls.filter(([u, i]) => u === "/api/setup" && (!i?.method || i.method === "GET")).length;
 const board = () => screen.findByRole("table", { name: "Column table" });
+
+beforeEach(() => setColumnView({ filter: "all", order: "keys", search: "", showAll: false }));
 
 test("before both sides load, the section explains what will appear", async () => {
   stub({ ready: false, names: ["HR", "PR"] });
@@ -40,6 +43,7 @@ test("the board: one row per pair, then the one-sided columns muted with role Sk
   mount(<ColumnsSection />);
   const t = await board();
   expect(screen.getByText("2 pairs · 1 only in HR · 1 only in PR")).toBeInTheDocument();
+  expect(screen.getByText(/· key none/)).toBeInTheDocument();
   expect(within(t).getByRole("columnheader", { name: "HR column" })).toBeInTheDocument();
   expect(within(t).getByRole("columnheader", { name: "PR column" })).toBeInTheDocument();
   expect(screen.getByLabelText("HR column, row 1")).toHaveValue("emp_id");
@@ -61,7 +65,9 @@ test("the foot sums it up, and Summary opens the setup card and the chips", asyn
   stub(setup());
   mount(<ColumnsSection />);
   await board();
-  expect(screen.getByText("none - rows are matched by hashing")).toBeInTheDocument();
+  expect(screen.getByText("Key: none")).toHaveClass("chip", "warn");
+  await userEvent.click(screen.getByRole("button", { name: "Pick a key" }));
+  expect(getView()).toMatchObject({ view: "setup", anchor: "rows" });
   expect(screen.getByText("2 columns")).toBeInTheDocument();
   expect(screen.getByText("2 one-sided")).toBeInTheDocument();
   expect(screen.queryByLabelText("Setup")).toBeNull();
@@ -90,11 +96,23 @@ test("could be: the other ways a column reads, one click to change the type", as
                       salary: [{ type: "number", label: "number" }, { type: "text", label: "text" }] }, B: {} };
   const calls = stub(setup(), (url) => (url === "/api/setup/possible-types" ? ways : setup()));
   mount(<ColumnsSection />);
-  await userEvent.click(await screen.findByRole("button", { name: "Read emp_id as number" }));
+  const chip = await screen.findByRole("button", { name: "Types emp_id could be" });
+  expect(chip).toHaveTextContent("could be 2");
+  expect(chip).toHaveAttribute("aria-haspopup", "dialog");
+  expect(screen.queryByRole("button", { name: "Types salary could be" })).toBeNull();                 // text alone is no choice
+  expect(screen.queryByRole("button", { name: "Read emp_id as number" })).toBeNull();                 // behind the chip
+  await userEvent.click(chip);
+  const pop = within(screen.getByRole("dialog", { name: "Types emp_id could be" }));
+  expect(pop.queryByRole("button", { name: "Read emp_id as text" })).toBeNull();                     // already its type
+  await userEvent.keyboard("{Escape}");
+  expect(screen.queryByRole("dialog")).toBeNull();
+  expect(chip).toHaveFocus();
+  await userEvent.click(chip);
+  await userEvent.click(screen.getByRole("button", { name: "Read emp_id as number" }));
   await waitFor(() => expect(writes(calls, "/api/setup/cell")).toHaveLength(1));
   expect(sent(calls, "/api/setup/cell")).toMatchObject({ row: 0, column: "Type", value: "number" });
-  expect(screen.queryByRole("button", { name: "Read emp_id as text" })).not.toBeInTheDocument();     // already its type
-  expect(screen.queryByRole("button", { name: /^Read salary as/ })).not.toBeInTheDocument();          // text alone is no choice
+  expect(screen.getByLabelText("Type, row 1")).toHaveFocus();
+  await userEvent.click(chip);
   await userEvent.click(screen.getByRole("button", { name: "Read emp_id as date · 27/08/26" }));
   expect(getView().view).toBe("values");                                                               // the format is set there
 });
@@ -187,7 +205,7 @@ test("the steps cell says them in plain words, with the engine's text in the too
   expect(cell).toHaveAttribute("title", "B · part N split by S (separator=' ', N=2)");
 });
 
-test("how each pair was made, and the guess line in the foot", async () => {
+test("how each pair was made; a guess carries the needs-a-decision dot", async () => {
   stub(setup({ rows: [row("emp_id", "EmployeeId"), row("last_name", "FullName", { "Matched by": "data" }),
                       row("hire_date", "HireDate", { "Matched by": "similar name" }), row("x", "y", { "Matched by": "you" })] }));
   mount(<ColumnsSection />);
@@ -195,8 +213,11 @@ test("how each pair was made, and the guess line in the foot", async () => {
   expect(screen.getByText("guess · check")).toHaveClass("warn");
   expect(screen.getByText("similarity")).toBeInTheDocument();
   expect(screen.getByText("you")).toBeInTheDocument();
-  expect(screen.getByText(/1 pair is a guess from the values — check/)).toBeInTheDocument();
-  expect(screen.getByText("last_name ⇄ FullName")).toBeInTheDocument();
+  const dot = (n: number) => within(screen.getByRole("group", { name: `Role, row ${n}` }).closest("td")!).queryByText("needs a decision");
+  expect(dot(2)?.parentElement).toHaveAttribute("title", "Matched by data - check the pair");
+  expect(dot(3)?.parentElement).toHaveAttribute("title", "Matched by data - check the pair");    // similar name: check it too
+  expect(dot(1)).toBeNull();
+  expect(dot(4)).toBeNull();                                                                       // picked by hand
 });
 
 test("Match by data asks the server, shows what it found, and Apply sends it", async () => {
@@ -221,6 +242,17 @@ test("Dismiss drops the data match, and nothing found says so", async () => {
   await waitFor(() => expect(calls.some(([u, i]) => u === "/api/setup/match" && i?.method === "DELETE")).toBe(true));
 });
 
+test("While Match by data works, the Columns head says pairing…", async () => {
+  let done = (_: unknown) => {};
+  stub(setup(), (url, init) => (url === "/api/setup/match" && init?.method === "POST" ? new Promise((r) => { done = r; }) : setup()));
+  mount(<ColumnsSection />);
+  await board();
+  await userEvent.click(screen.getByRole("button", { name: "Match by data" }));
+  expect(await screen.findByText("pairing…")).toBeInTheDocument();
+  await act(async () => done(setup()));
+  await waitFor(() => expect(screen.queryByText("pairing…")).toBeNull());
+});
+
 test("Match by data waits for a column left over on both sides", async () => {
   stub(setup({ can_match: false }));
   mount(<ColumnsSection />);
@@ -228,30 +260,20 @@ test("Match by data waits for a column left over on both sides", async () => {
   expect(screen.getByRole("button", { name: "Match by data" })).toBeDisabled();
 });
 
-test("Reset, Save mapping and Load mapping; a refusal is said", async () => {
+test("Reset, Save mapping and Load mapping sit under Mapping; a refusal is said", async () => {
   const calls = stub(setup(), (url) => (url === "/api/setup/mapping" ? json({ detail: "Could not read the mapping file: no columns" }, 400) : setup()));
   mount(<ColumnsSection />);
   await board();
-  expect(screen.getByRole("link", { name: "Save mapping" })).toHaveAttribute("href", "/api/setup/mapping");
+  expect(screen.queryByRole("link", { name: "Save mapping" })).toBeNull();
+  const open = () => userEvent.click(screen.getByRole("button", { name: "Mapping" }));
+  await open();
+  expect(within(screen.getByRole("group", { name: "Mapping" })).getByRole("link", { name: "Save mapping" })).toHaveAttribute("href", "/api/setup/mapping");
   await userEvent.click(screen.getByRole("button", { name: "Reset to name matches" }));
   await waitFor(() => expect(writes(calls, "/api/setup/reset")).toHaveLength(1));
+  if (!screen.queryByLabelText("Load mapping")) await open();
   await userEvent.upload(screen.getByLabelText("Load mapping"), new File(['{"columns": []}'], "mapping.json", { type: "application/json" }));
   expect(await screen.findByRole("alert")).toHaveTextContent("Could not read the mapping file: no columns");
   expect(sent(calls, "/api/setup/mapping")).toEqual({ text: '{"columns": []}' });
-});
-
-test("on a phone the three mapping buttons sit under one Mapping menu", async () => {
-  vi.stubGlobal("matchMedia", (q: string) => ({ matches: q.includes("max-width: 600px"), media: q, addEventListener: () => undefined, removeEventListener: () => undefined }));
-  const calls = stub(setup());
-  mount(<ColumnsSection />);
-  await board();
-  expect(screen.queryByRole("button", { name: "Reset to name matches" })).toBeNull();
-  await userEvent.click(screen.getByRole("button", { name: "Mapping" }));
-  const menu = within(screen.getByRole("group", { name: "Mapping" }));
-  expect(menu.getByRole("link", { name: "Save mapping" })).toHaveAttribute("href", "/api/setup/mapping");
-  expect(menu.getByLabelText("Load mapping")).toBeInTheDocument();
-  await userEvent.click(menu.getByRole("button", { name: "Reset to name matches" }));
-  await waitFor(() => expect(writes(calls, "/api/setup/reset")).toHaveLength(1));
 });
 
 test("a table changed since is said, and fetched again", async () => {
@@ -278,6 +300,7 @@ test("a wide pair draws only the rows in sight", async () => {
   stub(setup({ rows: many }));
   mount(<ColumnsSection />);
   await board();
+  await userEvent.click(screen.getByRole("button", { name: `Show all ${VIRTUAL_FROM + 50}` }));
   expect(screen.getAllByRole("row").length).toBeLessThan(60);
 });
 
@@ -290,4 +313,136 @@ test("while Auto runs, the pairs known so far are read-only and the leftovers sa
   expect(screen.queryByRole("button", { name: "Match by data" })).toBeNull();
   expect(screen.queryByRole("combobox")).toBeNull();
   expect(screen.getByText("EmployeeId")).toHaveClass("cb");
+});
+
+/** 55 pairs (keys at rows 11, 21, 31; row 41 paired by data), then 7 columns only in HR and 2 only in PR: 64 rows. */
+function wide() {
+  const pairs = Array.from({ length: 55 }, (_, i) => {
+    const n = String(i + 1).padStart(2, "0");
+    return row(`col_${n}`, `COL_${n}`, { "Common name": `col_${n}`, Key: [10, 20, 30].includes(i), "Matched by": i === 40 ? "data" : "name" });
+  });
+  const rows = [...pairs, ...Array.from({ length: 7 }, (_, i) => row(`hr_${i}`, "")), row("", "pr_a"), row("", "pr_b")];
+  const keys = ["col_11", "col_21", "col_31"];
+  return setup({ rows, keys, compare: pairs.map((r) => r["Common name"]).filter((c) => !keys.includes(c)),
+                 only_a: rows.slice(55, 62).map((r) => r["A column"]), only_b: ["pr_a", "pr_b"],
+                 specs: pairs.map((r) => ({ ...setup().specs[0], canon: r["Common name"], a_src: r["A column"], b_src: r["B column"] })) });
+}
+const shownRows = () => screen.getAllByRole("group", { name: /^Role, row / }).map((g) => g.getAttribute("aria-label")!.replace("Role, row ", ""));
+const chip = (name: RegExp) => within(screen.getByRole("group", { name: "Show columns" })).getByRole("button", { name });
+
+test("the default view: keys, then rows needing a decision, then file order - ten rows, and Show all", async () => {
+  stub(wide());
+  mount(<ColumnsSection />);
+  await board();
+  expect(shownRows()).toEqual(["11", "21", "31", "41", "56", "57", "58", "59", "60", "61"]);
+  expect(screen.getByText("Showing 10 of 64")).toBeInTheDocument();
+  expect(screen.getAllByText("needs a decision")).toHaveLength(7);
+  expect(screen.getByText("55 pairs · 7 only in HR · 2 only in PR")).toBeInTheDocument();
+  expect(screen.getByText("col_11 + col_21 + col_31", { selector: "code" })).toBeInTheDocument();
+  expect(screen.getByText("52 columns")).toBeInTheDocument();                         // 55 pairs, 3 keys
+  expect(screen.getByText("9 one-sided")).toBeInTheDocument();
+  const all = screen.getByRole("button", { name: "Show all 64" });
+  expect(all).toHaveAttribute("aria-expanded", "false");
+  await userEvent.click(all);
+  expect(shownRows()).toHaveLength(64);
+  expect(screen.getByText("Showing 64 of 64")).toBeInTheDocument();
+  await userEvent.click(screen.getByRole("button", { name: "Show the first 10" }));
+  expect(shownRows()).toHaveLength(10);
+});
+
+test("the filter chips count every row and narrow the table", async () => {
+  stub(wide());
+  mount(<ColumnsSection />);
+  await board();
+  expect(chip(/^All/)).toHaveAccessibleName("All 64");
+  expect(chip(/^All/)).toHaveAttribute("aria-pressed", "true");
+  expect(chip(/^Keys/)).toHaveAccessibleName("Keys 3");
+  expect(chip(/^Needs a decision/)).toHaveAccessibleName("Needs a decision 10");
+  expect(chip(/^Only in one side/)).toHaveAccessibleName("Only in one side 9");
+  expect(screen.queryByRole("button", { name: /^Changed by Auto/ })).toBeNull();
+  await userEvent.click(chip(/^Only in one side/));
+  expect(chip(/^Only in one side/)).toHaveAttribute("aria-pressed", "true");
+  expect(chip(/^All/)).toHaveAttribute("aria-pressed", "false");
+  expect(shownRows()).toEqual(["56", "57", "58", "59", "60", "61", "62", "63", "64"]);
+  expect(screen.getByText("9 of 64 match")).toBeInTheDocument();
+  expect(screen.queryByRole("button", { name: /^Show all/ })).toBeNull();
+  await userEvent.click(chip(/^Keys/));
+  expect(shownRows()).toEqual(["11", "21", "31"]);
+  expect(chip(/^Needs a decision/)).toHaveAccessibleName("Needs a decision 10");      // counts stay of all rows
+});
+
+test("a chip with nothing to show says so", async () => {
+  stub(setup({ rows: [row("emp_id", "EmployeeId")], only_a: [], only_b: [] }));
+  mount(<ColumnsSection />);
+  await board();
+  await userEvent.click(chip(/^Needs a decision/));
+  expect(screen.getByText("No columns need a decision.")).toBeInTheDocument();
+  await userEvent.click(chip(/^Only in one side/));
+  expect(screen.getByText("No column is only in one side.")).toBeInTheDocument();
+});
+
+test("search matches either side's name or the common name; nothing found offers Clear search", async () => {
+  stub(wide());
+  mount(<ColumnsSection />);
+  await board();
+  const box = screen.getByRole("searchbox", { name: "Search columns" });
+  expect(box).toHaveAttribute("placeholder", "Search 64 columns");
+  await userEvent.type(box, "PR_");
+  await waitFor(() => expect(shownRows()).toEqual(["63", "64"]));
+  expect(screen.getByText("2 of 64 match")).toBeInTheDocument();
+  await userEvent.clear(box);
+  await userEvent.type(box, "zzz");
+  expect(await screen.findByText(/No column matches “zzz”\./)).toBeInTheDocument();
+  await userEvent.click(screen.getByRole("button", { name: "Clear search" }));
+  await waitFor(() => expect(shownRows()).toHaveLength(10));
+  expect(box).toHaveValue("");
+});
+
+test("the Order group: Name A–Z sorts on the left name and marks its header", async () => {
+  stub(wide());
+  mount(<ColumnsSection />);
+  await board();
+  const order = within(screen.getByRole("group", { name: "Order" }));
+  expect(order.getByRole("button", { name: "Keys first" })).toHaveAttribute("aria-pressed", "true");
+  const head = screen.getByRole("columnheader", { name: "HR column" });
+  expect(head).not.toHaveAttribute("aria-sort");
+  await userEvent.click(order.getByRole("button", { name: "Name A–Z" }));
+  expect(head).toHaveAttribute("aria-sort", "ascending");
+  expect(shownRows()).toEqual(["1", "2", "3", "4", "5", "6", "7", "8", "9", "10"]);
+  await userEvent.click(screen.getByRole("button", { name: "Show all 64" }));
+  expect(shownRows().slice(-9)).toEqual(["56", "57", "58", "59", "60", "61", "62", "63", "64"]);    // hr_…, then pr_…
+  await userEvent.click(order.getByRole("button", { name: "File order" }));
+  expect(head).not.toHaveAttribute("aria-sort");
+  expect(shownRows()[10]).toBe("11");
+});
+
+test("the dot says why a row needs a decision", async () => {
+  const ways = { A: { salary: [{ type: "date", label: "date" }] }, B: {} };
+  stub(setup(), (url) => (url === "/api/setup/possible-types" ? ways : setup()));
+  mount(<ColumnsSection />);
+  await screen.findByRole("button", { name: "Types salary could be" });
+  const why = (n: number) => within(screen.getByRole("group", { name: `Role, row ${n}` }).closest("td")!).queryByText("needs a decision")?.parentElement;
+  expect(why(1)).toBeUndefined();
+  expect(why(2)).toHaveAttribute("title", "The type is uncertain");
+  expect(why(3)).toHaveAttribute("title", "One-sided");
+  expect(why(4)).toHaveAttribute("title", "One-sided");
+});
+
+test("Changed by Auto shows only while an Auto summary is held, with a sparkle on the types it set", async () => {
+  const auto = { types_changed: [{ column: "salary", from: "text", to: "number" }], steps_added: 0 };
+  stub(setup(), undefined, { compare: { ...IDLE.compare, auto } });
+  mount(<ColumnsSection />);
+  const c = await screen.findByRole("button", { name: "Changed by Auto 1" });
+  expect(screen.getAllByRole("img", { name: "Set by Auto" })).toHaveLength(1);
+  await userEvent.click(c);
+  expect(shownRows()).toEqual(["2"]);
+});
+
+test("the Auto panel can press a chip from outside", async () => {
+  stub(setup(), undefined, { compare: { ...IDLE.compare, auto: { types_changed: [{ column: "salary", from: "text", to: "number" }], steps_added: 0 } } });
+  mount(<ColumnsSection />);
+  await screen.findByRole("button", { name: "Changed by Auto 1" });
+  act(() => setColumnView({ filter: "auto", search: "" }));
+  expect(screen.getByRole("button", { name: "Changed by Auto 1" })).toHaveAttribute("aria-pressed", "true");
+  expect(screen.getByRole("heading", { level: 2, name: "Columns" })).toHaveAttribute("id", "cols-h");
 });

@@ -90,7 +90,7 @@ def table(ws: Workspace) -> pd.DataFrame:
             if fresh:
                 ws.data.update(cmap=build_table(A, B, looks), cmap_seed=key)
                 ws.data["cmap_rev"] = ws.data.get("cmap_rev", 0) + 1
-                for k in ("auto_notes", "key_formats"):
+                for k in ("auto_notes", "auto_summary", "key_formats"):
                     ws.data.pop(k, None)
                 forget(ws)
         return ws.data["cmap"]

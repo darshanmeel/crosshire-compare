@@ -1,8 +1,13 @@
 """Quoting and connections. Our own quoting, so column names come back exactly as written."""
 from __future__ import annotations
 
+import json
 import os
 import re
+import shutil
+import tempfile
+import uuid
+from pathlib import Path
 
 import duckdb
 
@@ -24,16 +29,49 @@ def scratch(ordered: bool = False) -> duckdb.DuckDBPyConnection:
     con.execute(f"SET preserve_insertion_order = {'true' if ordered else 'false'}")
     con.execute("SET TimeZone = 'UTC'")
     from .sources import work_dir       # local import: sources imports sql
-    con.execute(f"SET temp_directory = {lit(str(work_dir() / 'duckdb'))}")
+    work = work_dir()
+    (work / "duckdb").mkdir(exist_ok=True)      # DuckDB makes the last folder only
+    # a folder of its own: DuckDB names its spill files alike in every connection, and two
+    # connections spilling into one folder crash. DuckDB removes the folder when it closes.
+    con.execute(f"SET temp_directory = {lit(str(work / 'duckdb' / uuid.uuid4().hex))}")
     lim = engine_limits()
     con.execute(f"SET memory_limit = {lit(lim['memory'])}")
-    con.execute(f"SET max_temp_directory_size = {lit(lim['disk'])}")
+    con.execute(f"SET max_temp_directory_size = '{spill_cap(lim['disk'], work)}B'")
     return con
+
+
+def spill_cap(disk: str, work: Path) -> int:
+    """The disk limit, but never past the work folder drive's free space less SPACE_MARGIN, so
+    DuckDB stops with its own limit error before the drive is full."""
+    try:
+        free = shutil.disk_usage(work).free
+    except OSError:
+        return size_bytes(disk)
+    return max(0, min(size_bytes(disk), free - SPACE_MARGIN))
+
+
+_NO_SPACE = ("not enough space on the disk", "no space left on device", "max_temp_directory_size")
+
+
+def space_error(exc: BaseException) -> str:
+    """A spill that ran out of disk, in a sentence naming the work folder and its free space; '' for
+    any other error."""
+    if not any(t in str(exc).lower() for t in _NO_SPACE):
+        return ""
+    from .sources import work_dir
+    work = work_dir()
+    try:
+        free = f"{shutil.disk_usage(work).free / 2 ** 30:.1f} GiB free"
+    except OSError:
+        free = "free space unknown"
+    return (f"DuckDB ran out of disk space while spilling to the work folder {work} ({free}, "
+            f"spill limit {engine_limits()['disk']}). Free space on that drive, or set Work folder "
+            f"to a bigger drive in Run settings.")
 
 
 # DuckDB's own defaults are 80% of the machine's memory and 90% of the free disk for spilling -
 # enough to starve the server and the browser, or fill the disk. These are the app's instead;
-# the Run settings card changes them (saved in the work folder), COMPARE_DUCKDB_MEMORY and
+# the Run settings card changes them (saved in settings_path()), COMPARE_DUCKDB_MEMORY and
 # COMPARE_DUCKDB_DISK fix them for every user of a shared machine. Memory past the limit
 # spills to temp_directory up to the disk limit; a count(DISTINCT) or a quantile cannot spill
 # and fails instead, which in_batches answers by halving the batch.
@@ -41,16 +79,20 @@ DEFAULT_MEMORY = "2GB"
 DEFAULT_DISK = "20GB"
 MIN_MEMORY = 256 * 2 ** 20
 MIN_DISK = 2 ** 30
+SPACE_MARGIN = 2 * 2 ** 30          # left free on the work folder's drive
+WORK_MARK = ".crosshire-work"       # in a work folder chosen on the page
 _saved: dict[str, tuple[float, dict]] = {}       # settings file -> (mtime, what it held)
 
 
-def _settings_file():
-    from .sources import work_dir       # local import: sources imports sql
-    return work_dir() / "engine.json"
+def settings_path() -> Path:
+    """The page's limits and work folder - beside connections.json, outside the work folder, so
+    changing the folder loses nothing. COMPARE_SETTINGS points elsewhere."""
+    given = os.environ.get("COMPARE_SETTINGS", "").strip()
+    return Path(given).expanduser() if given else Path.home() / ".crosshire-compare" / "settings.json"
 
 
 def _read_saved() -> dict:
-    f = _settings_file()
+    f = settings_path()
     try:
         m = f.stat().st_mtime
     except OSError:
@@ -58,13 +100,12 @@ def _read_saved() -> dict:
     hit = _saved.get(str(f))
     if hit and hit[0] == m:
         return hit[1]
-    import json
     try:
         got = json.loads(f.read_text(encoding="utf-8"))
-        got = {k: str(got[k]) for k in ("memory", "disk") if isinstance(got, dict) and got.get(k)}
+        got = {k: str(got[k]) for k in ("memory", "disk", "work_dir") if isinstance(got, dict) and got.get(k)}
     except (OSError, ValueError):
         got = {}
-    for k in list(got):                 # a hand-edited value DuckDB would refuse falls back to the default
+    for k in [k for k in got if k != "work_dir"]:     # a hand-edited value DuckDB would refuse falls back to the default
         try:
             got[k] = _size_text(got[k])
         except ValueError:
@@ -100,14 +141,19 @@ def engine_limits() -> dict:
     return out
 
 
-def save_engine_limits(memory: str, disk: str) -> dict:
+def save_engine_limits(memory: str, disk: str, work_dir: str | None = None) -> dict:
     """Check and keep the page's limits - each a size DuckDB reads, memory at least 256MB and at
-    most the machine's, disk at least 1GiB. They apply to every connection opened after this.
-    A limit fixed by its environment variable is neither checked nor kept: what the page sends
-    for it is only the variable's value read back."""
-    import json
+    most the machine's, disk at least 1GiB - and the work folder when one is sent ('' goes back to
+    the default). They apply to every connection, load and run started after this. A value fixed
+    by its environment variable is neither checked nor kept: what the page sends for it is only
+    the variable's value read back."""
     now = engine_limits()
-    keep = {k: v for k, v in _read_saved().items() if now[k + "_from"] != "env"}
+    keep = {k: v for k, v in _read_saved().items() if k == "work_dir" or now[k + "_from"] != "env"}
+    if work_dir is not None and not os.environ.get("COMPARE_WORK_DIR", "").strip():
+        if work_dir.strip():
+            keep["work_dir"] = writable_folder(work_dir)
+        else:
+            keep.pop("work_dir", None)
     if now["memory_from"] != "env":
         mem = size_bytes(memory)
         if mem < MIN_MEMORY:
@@ -120,10 +166,41 @@ def save_engine_limits(memory: str, disk: str) -> dict:
         if size_bytes(disk) < MIN_DISK:
             raise ValueError("Disk must be at least 1GB")
         keep["disk"] = _size_text(disk)
-    f = _settings_file()
-    f.write_text(json.dumps(keep), encoding="utf-8")
+    f = settings_path()
+    f.parent.mkdir(parents=True, exist_ok=True)
+    fd, tmp = tempfile.mkstemp(prefix=".settings-", suffix=".json", dir=f.parent)
+    try:                                # the rename makes the new content appear whole
+        with os.fdopen(fd, "w", encoding="utf-8") as fh:
+            fh.write(json.dumps(keep))
+        os.replace(tmp, f)
+    finally:
+        if os.path.exists(tmp):
+            os.unlink(tmp)
     _saved.pop(str(f), None)
     return engine_limits()
+
+
+def saved_work_dir() -> str:
+    return _read_saved().get("work_dir", "")
+
+
+def writable_folder(text: str) -> str:
+    """A full path that can be created and written to, as kept; ValueError says why not."""
+    p = Path(text.strip()).expanduser()
+    if not p.is_absolute():
+        raise ValueError(f"Work folder must be a full path, like {Path.home() / 'crosshire-work'}")
+    from .sources import APP_DIR        # local import: sources imports sql
+    try:
+        p.mkdir(parents=True, exist_ok=True)
+        # the start-up sweep deletes old files here, so a folder already holding someone's own
+        # files is refused; the mark lets this folder be chosen again later
+        if any(p.iterdir()) and not (p / WORK_MARK).exists() and p != APP_DIR / "crosshire-work":
+            raise ValueError(f"{p} already holds files - pick a new or empty folder, as old runs and "
+                             f"files are removed from it at each start")
+        (p / WORK_MARK).write_bytes(b"")
+    except OSError as e:
+        raise ValueError(f"Cannot write to {p} - {e.strerror or e}") from None
+    return str(p)
 
 
 def machine_memory_bytes() -> int:

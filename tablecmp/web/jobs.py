@@ -13,6 +13,7 @@ from typing import Any, Callable
 from fastapi import HTTPException
 
 from ..connections import known_secrets, redact
+from ..sql import space_error
 from .workspace import Workspace
 
 LOG_MAX = 50
@@ -73,7 +74,8 @@ def start(ws: Workspace, kind: str, label: str, fn: Callable[[JobCtx], Any], pag
         except Exception as exc:                   # the job's own failure, said on its entry
             ws.running.pop(entry["id"], None)
             entry["seconds"] = round(time.perf_counter() - t0, 1)
-            entry["lines"].append(redact(str(exc).strip() or type(exc).__name__, _secrets(ws)))
+            said = space_error(exc) or str(exc).strip() or type(exc).__name__
+            entry["lines"].append(redact(said, _secrets(ws)))
             entry["label"] = f"{ctx.label.rstrip('…')} - could not finish"
             entry["state"] = "error"
         finally:                                   # a BaseException must not leave the entry "running"

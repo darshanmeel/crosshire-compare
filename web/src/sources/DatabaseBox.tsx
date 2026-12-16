@@ -9,6 +9,7 @@ import { useConnections } from "../connections/ConnectionsManager";
 import { setView } from "../shell/view";
 import { Button, ErrorNote, num } from "../ui/kit";
 import { useSideForm } from "./formStore";
+import { LoadError } from "./NoteLine";
 import { RadioSeg } from "./SourceChoice";
 import { dbOf, type DbPlan, type Tag } from "./types";
 
@@ -142,7 +143,7 @@ export function DatabaseBox({ tag, db }: { tag: Tag; db: DbSide }) {
           <Button size="sm" icon="refresh" onClick={() => again.mutate()}>Fetch again</Button>
         </div>
       )}
-      {err && <ErrorNote>{err}</ErrorNote>}
+      {err && <LoadError text={err} />}
     </div>
   );
 }

@@ -19,8 +19,9 @@ export function useCompareNow() {
  * that ends can make the run stale - so the Compare state is read again after each.
  * When a Compare, Auto or config run ends - seen busy, or a new run id that came in while not busy
  * (a fast run on small files) - every section reads again: Auto and a config change the column table
- * under them. A run that ends with a result opens the results, unless the person is in an editor or
- * reading the results, or the run was a re-run on every change. Only App mounts this. */
+ * under them. A new run id opens the results, unless the person is in an editor or reading the
+ * results, or the run was a re-run on every change; a job that ends with an older run held (Auto,
+ * a failed Compare) leaves the person where they are. Only App mounts this. */
 export function useCompareFreshness() {
   const qc = useQueryClient();
   const st = useCompareNow().data;
@@ -32,7 +33,7 @@ export function useCompareFreshness() {
     if (!was || st.busy || !(was.busy || (run && run !== was.run))) return;
     qc.invalidateQueries();
     const { view } = getView();
-    if (run && (view === "config" || (view === "setup" && !startedQuietly()))) setView({ view: "results", tab: "summary" });
+    if (run && run !== was.run && (view === "config" || (view === "setup" && !startedQuietly()))) setView({ view: "results", tab: "summary" });
   }, [st?.busy, st?.run?.id]);
   useEffect(() => {
     const again = () => qc.invalidateQueries({ queryKey: ["compare"] });

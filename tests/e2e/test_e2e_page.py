@@ -35,10 +35,16 @@ def _open_how(page: Page) -> None:
     expect(page.get_by_role("group", name="How values are read")).to_be_visible()
 
 
+AUTO_DONE = re.compile(r" - nothing has run yet$")
+
+
 def _pair(page: Page) -> None:
+    """Both sample files loaded, Auto works the setup out and stops; Compare now on its panel runs it."""
     load_path(page, "File A", EX / "hr_employees.csv")
     load_path(page, "File B", EX / "payroll_employees.csv")
-    page.get_by_role("button", name="Figure it all out and compare").click()
+    page.get_by_role("button", name="Figure it all out", exact=True).click()
+    expect(page.get_by_role("heading", level=2, name=AUTO_DONE)).to_be_visible(timeout=LONG)
+    page.get_by_role("button", name="Compare now", exact=True).click()
 
 
 def test_the_sample_pair_compared_in_the_browser(page: Page, server):
@@ -62,7 +68,7 @@ def test_one_table_profiled_in_the_browser(page: Page, server):
 
 def test_settings_survive_the_profiling_page(page: Page, server):
     page.goto(server["url"])
-    page.get_by_role("region", name="File A", exact=True).get_by_label("Name").fill("HR")
+    page.get_by_role("region", name="File A", exact=True).get_by_label("Name", exact=True).fill("HR")
     _pair(page)
     expect(page.locator(".verdict")).to_be_visible(timeout=LONG)
     _open_how(page)
@@ -77,6 +83,6 @@ def test_settings_survive_the_profiling_page(page: Page, server):
     expect(page.get_by_label("Ignore case in values")).to_be_checked()
     steps = page.get_by_role("navigation", name="Steps")
     steps.get_by_role("button", name="Columns").click()      # the rail, back to the setup
-    expect(page.get_by_role("region", name="File A", exact=True).get_by_label("Name")).to_have_value("HR")
+    expect(page.get_by_role("region", name="File A", exact=True).get_by_label("Name", exact=True)).to_have_value("HR")
     steps.get_by_role("button", name="Results").click()
     expect(page.locator(".verdict")).to_be_visible()

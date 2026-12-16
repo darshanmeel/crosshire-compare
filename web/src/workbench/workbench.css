@@ -1,0 +1,69 @@
+/* web/src/workbench/workbench.css - the setup's grid, its left-column folds and the Auto panel. Tokens only. */
+.wb { --wb-bar: 72px; display: grid; grid-template-columns: 360px minmax(0, 1fr); gap: 20px 24px; align-items: start; }
+.wb-side { display: flex; flex-direction: column; gap: 8px; min-width: 0; }
+.wb-main { position: sticky; top: 0; align-self: start; max-height: calc(100vh - var(--wb-bar)); overflow: auto;
+           display: flex; flex-direction: column; gap: 16px; min-width: 0; }
+.wb > .compare-bar { grid-column: 1 / -1; }      /* the bar (sticky by its own rule) spans both areas */
+@media (max-width: 1279px) { .wb { grid-template-columns: 320px minmax(0, 1fr); } }
+@media (max-width: 900px) {
+  .wb { grid-template-columns: minmax(0, 1fr); }
+  .wb-main { position: static; }
+}
+
+/* a fold: h2 > button with number, title, chevron and the answer line under them */
+.wb-disc { background: var(--fs-panel); border: 1px solid var(--fs-line); border-radius: var(--r-md); min-width: 0; scroll-margin-top: 16px; }
+.wb-disc-head { display: flex; align-items: flex-start; gap: 8px; padding-right: 10px; }
+.wb-disc-head h2 { flex: 1 1 auto; min-width: 0; margin: 0; font-size: inherit; }
+.wb-disc-head > .btn { margin-top: 8px; flex: none; }
+.wb-disc-btn { width: 100%; display: grid; grid-template-columns: auto minmax(0, 1fr) auto; column-gap: 10px; align-items: center;
+               min-height: 52px; padding: 10px 14px; border: 0; border-radius: var(--r-md); background: transparent; color: var(--fs-text);
+               text-align: left; cursor: pointer; font: inherit; }
+.wb-disc-btn:hover { background: var(--fs-surface); }
+.wb-disc-btn .no { grid-row: 1; font-family: var(--font-mono); font-size: 12px; color: var(--fs-accent); }
+.wb-disc-btn .t { grid-row: 1; grid-column: 2; font-size: 15px; font-weight: 600; }
+.wb-disc-btn .chev { grid-row: 1 / 3; grid-column: 3; display: inline-flex; color: var(--fs-text3); }
+.wb-disc.open .wb-disc-btn .chev { transform: rotate(180deg); }
+.wb-disc-btn .ans { grid-row: 2; grid-column: 2; font-family: var(--font-sans); font-size: 12.5px; color: var(--fs-text3);
+                    overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.wb-disc-body { display: flex; flex-direction: column; gap: 14px; padding: 4px 14px 16px; border-top: 1px solid var(--fs-line); }
+.wb-disc-body:not([hidden]) { padding-top: 14px; }
+.wb-disc-body .card.runset, .wb-disc-body .card.bucket { padding: 0; border: 0; background: transparent; }
+
+/* the Rows fold's parts */
+.wb-part { display: flex; flex-direction: column; align-items: flex-start; gap: 8px; min-width: 0; }
+.wb-part h3 { margin: 0; font-size: 13px; font-weight: 600; color: var(--fs-text); }
+.wb-part .key-chips { display: flex; flex-wrap: wrap; align-items: center; gap: 6px 8px; }
+.wb-line { margin: 0; font-size: 13px; color: var(--fs-text2); font-variant-numeric: tabular-nums; overflow-wrap: anywhere; }
+.wb-part .pairup-line.warning { color: var(--fs-warn); display: inline-flex; gap: 6px; align-items: center; }
+.wb-part .link-btn { height: 36px; margin-left: -10px; }
+
+/* the Auto panel */
+.auto-panel { display: flex; flex-direction: column; gap: 12px; padding: 14px 16px; background: var(--fs-accent-bg);
+              border: 1px solid var(--fs-accent-edge); border-radius: var(--r-md); }
+.auto-head { display: flex; flex-direction: column; gap: 4px; }
+.auto-label { display: inline-flex; align-items: center; gap: 6px; font-family: var(--font-mono); font-size: 12px; letter-spacing: .08em;
+              text-transform: uppercase; color: var(--fs-text2); font-variant-numeric: tabular-nums; }
+.auto-label .icon { color: var(--fs-accent); }
+.auto-head h2 { margin: 0; font-family: var(--font-display); font-weight: 500; font-size: 21px; color: var(--fs-text); }
+.auto-head h2:focus-visible { outline: 2px solid var(--fs-accent); outline-offset: 2px; }
+.auto-line { margin: 0; font-size: 13px; color: var(--fs-text2); }
+/* tone on the icon, text in --fs-text: --fs-warn and --fs-pos fall under 4.5:1 on the panel's ground in some light flavours */
+.auto-line.warn { display: inline-flex; gap: 6px; align-items: center; color: var(--fs-text); }
+.auto-line.warn .icon, .auto-key.warn .say .icon { color: var(--fs-warn); }
+.auto-key { display: flex; flex-wrap: wrap; align-items: baseline; gap: 4px 12px; font-size: 13px; }
+.auto-key .kn { font-family: var(--font-mono); font-weight: 600; color: var(--fs-text); }
+.auto-key .say { display: inline-flex; gap: 6px; align-items: center; color: var(--fs-text2); font-variant-numeric: tabular-nums; }
+.auto-key .say.ok .icon { color: var(--fs-pos); }
+.auto-key.warn { padding: 6px 10px; border-radius: var(--r-md); background: var(--fs-warn-bg); }
+.auto-key.warn .say { color: var(--fs-text); }
+.auto-facts { display: grid; grid-template-columns: repeat(auto-fit, minmax(140px, 1fr)); gap: 8px 16px; margin: 0; }
+.auto-facts dt { font-size: 12px; color: var(--fs-text3); }
+.auto-facts dd { margin: 0; display: flex; flex-direction: column; }
+.auto-facts .n { font-size: 20px; font-weight: 600; color: var(--fs-text); font-variant-numeric: tabular-nums; }
+.auto-facts small { font-size: 12px; color: var(--fs-text2); font-variant-numeric: tabular-nums; }
+.auto-types { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; }
+.auto-types .chip { max-width: 100%; white-space: nowrap; }
+.auto-types .chip .col { overflow: hidden; text-overflow: ellipsis; max-width: 18ch; }
+.auto-acts { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; }
+.auto-acts .btn { min-height: 36px; }
+.auto-acts .btn.warn-edge { border-color: var(--fs-warn); color: var(--fs-warn); }

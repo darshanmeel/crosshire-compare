@@ -115,11 +115,11 @@ python compare_app.py             # the page at http://127.0.0.1:8501</code></pr
     <ul class="pts">
       <li><b>Header</b> - <b>Compare</b> | <b>Profile</b> switch, <b>Connections</b> with its count, <b>Run from config</b>, <b>Log</b> (its count once something has run) and the light / dark button.</li>
       <li><b>Step rail</b> - Sources, Columns, Rows, Results, each with a one-line summary.</li>
-      <li><b>Rail buttons</b> - <b>Auto · figure it all out</b> and <b>Compare</b>, on the right.</li>
+      <li><b>Rail buttons</b> - <b>Figure it all out</b> and <b>Compare</b>, on the right.</li>
       <li><b>Try the HR vs Payroll example</b> - loads the sample pair, named HR and Payroll, in one click; <b>Run from a saved config</b> beside it.</li>
       <li><b>Source cards</b> - Upload, Path on disk or Database for each side, with a Name box; the whole drop zone is the file picker.</li>
     </ul>
-    <div class="note ok"><div class="note-t">The usual run</div><p>Load A and B, check the column table, transform where a side needs it, press <strong>Compare</strong>. Or press <strong>Auto · figure it all out</strong> and it does all of that, step by step.</p></div>
+    <div class="note ok"><div class="note-t">The usual run</div><p>Load A and B, check the column table, transform where a side needs it, press <strong>Compare</strong>. Or press <strong>Figure it all out</strong> and Auto works the setup out, step by step, then stops so you check it before <strong>Compare now</strong>.</p></div>
   </div>
 </section>
 
@@ -140,7 +140,7 @@ python compare_app.py             # the page at http://127.0.0.1:8501</code></pr
     <ol>
       <li>Card A: Name <code>HR</code>, <b>Path on disk</b>, <code>examples/hr_employees.csv</code>, <b>Load A</b>.</li>
       <li>Card B: Name <code>Payroll</code>, <code>examples/payroll_employees.csv</code>, <b>Load B</b>. Output files are named <code>HR_compare_Payroll__*</code>.</li>
-      <li>Press <b>Auto · figure it all out</b>.</li>
+      <li>Press <b>Figure it all out</b>, check what the Auto panel says it settled on, press <b>Compare now</b>.</li>
     </ol>
     <figure class="shot"><img src="docs/app-loaded.png" alt="Both source cards loaded: HR 3,000 rows and Payroll 2,985 rows, the rail showing 6 pairs and key emp_id" loading="lazy"><figcaption>Both sides loaded - the rail says HR 3,000 · Payroll 2,985, 6 pairs, key emp_id</figcaption></figure>
     <ul class="pts">
@@ -170,7 +170,7 @@ export COMPARE_CONN_SAMPLE=duckdb:////home/me/crosshire-compare/examples/sample.
     <ol>
       <li>Card A: <b>Database</b>, connection <code>SAMPLE</code>, <b>A table</b> <code>hr.employees</code>, <b>Load A</b> - one press fetches the rows, then reads them.</li>
       <li>Card B: <b>Database</b>, <b>Same SQL as A</b>, table <code>payroll.employees</code>, <b>Load B</b>.</li>
-      <li>Press <b>Auto · figure it all out</b> - the same verdict as the file route.</li>
+      <li>Press <b>Figure it all out</b>, then <b>Compare now</b> - the same verdict as the file route.</li>
     </ol>
     <ul class="pts">
       <li><b>Fetch</b> - rows land as a Parquet file in the work folder, with the fetch time and row count.</li>
@@ -181,7 +181,7 @@ export COMPARE_CONN_SAMPLE=duckdb:////home/me/crosshire-compare/examples/sample.
     <h3 style="font-family:var(--font-display);font-weight:400;font-size:1.3rem;color:var(--fs-text);margin:28px 0 8px">3 · HR against the directory JSON</h3>
     <ol>
       <li>Name the sides <code>HR</code> and <code>Directory</code>; load <code>hr_employees.csv</code> and <code>directory_employees.json</code>.</li>
-      <li>Press <b>Auto · figure it all out</b> - it walks into every trap on purpose.</li>
+      <li>Press <b>Figure it all out</b>, then <b>Compare now</b> - it walks into every trap on purpose.</li>
     </ol>
 <pre><code>Differences · 2,874 rows matched on emp_id · 5 columns compared · 2,874 rows (100.0%) differ in 3,377 cells · 126 only in HR · 116 only in Directory</code></pre>
     <ul class="pts">
@@ -516,16 +516,16 @@ export COMPARE_CONN_SAMPLE=duckdb:////home/me/crosshire-compare/examples/sample.
 </section>
 
 <section class="sec" id="auto">
-  <div class="sec-head"><div class="sec-num">11</div><div><h2 class="sec-h">Auto.</h2><div class="sec-sub">does everything by itself, and logs each decision</div></div></div>
+  <div class="sec-head"><div class="sec-num">11</div><div><h2 class="sec-h">Auto.</h2><div class="sec-sub">works the setup out by itself, logs each decision, and stops before comparing</div></div></div>
   <div class="body">
-    <p>Press <strong>Auto · figure it all out</strong>. Every decision lands in the Log and is a cell or a step you can change.</p>
+    <p>Press <strong>Figure it all out</strong>. Every decision lands in the Log and is a cell or a step you can change. Auto stops before comparing: the Auto panel says what it settled on - nothing has run yet - until <strong>Compare now</strong>, <strong>Dismiss</strong> or a new Load.</p>
     <div class="run">
       <div class="row"><div class="k">01</div><div><div class="t">Pair columns</div><div class="d">By name, then similar name, then by values - on the sample, <code>department</code> with <code>Dept</code>.</div></div></div>
       <div class="row"><div class="k">02</div><div><div class="t">Analyse types</div><div class="d">Reads the first 50,000 rows a side; adds steps such as <em>remove thousands separators</em> or <em>to date (%d/%m/%Y)</em>.</div></div></div>
       <div class="row"><div class="k">03</div><div><div class="t">Check case</div><div class="d">Text that agrees only once case is ignored gets an <em>upper</em> step on both sides.</div></div></div>
       <div class="row"><div class="k">04</div><div><div class="t">Profile both sides</div><div class="d">Only with <strong>Profile both sides first</strong> ticked (off by default) - minutes on a big pair.</div></div></div>
       <div class="row"><div class="k">05</div><div><div class="t">Find the key</div><div class="d">Same as Suggest keys, with its reason; nothing unique - the closest; nothing at all - hash mode.</div></div></div>
-      <div class="row"><div class="k">06</div><div><div class="t">Compare</div><div class="d">Every paired non-key column, straight away.</div></div></div>
+      <div class="row"><div class="k">06</div><div><div class="t">Stop and say so</div><div class="d">Every paired non-key column ticked Compare; the panel gives the key (unique, or how many rows repeat a key value), the pairs, the one-sided columns and the types changed, with <strong>Compare now</strong>, <strong>Review columns</strong>, <strong>Change key</strong> and <strong>Dismiss</strong>.</div></div></div>
     </div>
     <ul class="pts">
       <li><b>Sample</b> - 11 decisions, key <code>emp_id</code>, 5 columns compared (see the Log shot in section 08)</li>
@@ -708,7 +708,8 @@ python -m tablecmp.run config.json --pairs pairs.csv --out results           # l
       <tr><td>COMPARE_THEME</td><td><code>paper</code></td><td><code>aurora</code> or <code>violet</code> for a look that opens dark, page and report.</td></tr>
       <tr><td>COMPARE_APP_NAME</td><td><code>CrossHire Compare</code></td><td>Name in the tab, header, report , <code>summary.json</code> and the start-up line. The logo stays; the last word is italic in the header.</td></tr>
       <tr><td>COMPARE_APP_TAGLINE</td><td><code>Tables, side by side</code></td><td>Line under the name, where shown.</td></tr>
-      <tr><td>COMPARE_WORK_DIR</td><td><code>&lt;temp&gt;/crosshire-compare</code></td><td>Uploads, snapshots, fetches, run folders and DuckDB temp.</td></tr>
+      <tr><td>COMPARE_WORK_DIR</td><td>Work folder in Run settings, else <code>&lt;app folder&gt;/crosshire-work</code></td><td>Uploads, snapshots, fetches, run folders and DuckDB spill. Wins over Run settings.</td></tr>
+      <tr><td>COMPARE_SETTINGS</td><td><code>~/.crosshire-compare/settings.json</code></td><td>The Work folder and DuckDB limits set in Run settings.</td></tr>
       <tr><td>COMPARE_OUT_DIR</td><td>unset</td><td>Root every save must land under.</td></tr>
       <tr><td>COMPARE_DATA_DIR</td><td>unset</td><td>Folders a <em>Path on disk</em> may come from (<code>;</code> on Windows, <code>:</code> elsewhere).</td></tr>
       <tr><td>COMPARE_KEEP_HOURS</td><td><code>24</code></td><td>Age at which the start-up sweep removes work files.</td></tr>
@@ -834,7 +835,7 @@ def test_the_sample_pair(monkeypatch, tmp_path):
       <tr><td>Type the password above first</td><td>Type it in the Database panel once per session, or <strong>Change password</strong>.</td></tr>
       <tr><td>The fetch failed - …</td><td>Press <em>Test</em> in Connections to tell connection from statement.</td></tr>
       <tr><td>A cap without an ORDER BY can give the two sides different rows</td><td>A warning: add an ORDER BY or fetch everything.</td></tr>
-      <tr><td>Stopped: under 1 GB free in the work folder</td><td>Point <code>COMPARE_WORK_DIR</code> at a bigger disk, or lower the cap.</td></tr>
+      <tr><td>Stopped: under 1 GB free in the work folder</td><td>Set Work folder in Run settings (or <code>COMPARE_WORK_DIR</code>) to a bigger disk, or lower the cap.</td></tr>
       <tr><td>A change to a file in tablecmp/ does nothing</td><td>Restart the app.</td></tr>
       <tr><td>duckdb too old</td><td><code>pip install -U duckdb</code> (1.3+ needed).</td></tr>
       <tr><td>Port 8501 is in use</td><td>Stop the other app, or <code>python compare_app.py --port 8600</code>.</td></tr>

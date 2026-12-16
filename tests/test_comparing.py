@@ -157,7 +157,7 @@ def test_a_failed_run_leaves_the_last_one_shown(work, monkeypatch):
     with pytest.raises(cm.CompareFailed) as exc:
         cm.compare_once(A, B, "hr", "payroll", cfg, opts, sig, None, None, None, lambda _m: None)
     assert str(exc.value) == "The engine reported: bad column"
-    assert [p for p in (work / "work").iterdir() if p.is_dir()] == [Path(first["folder"])]   # the failed one went
+    assert [p for p in (work / "work").iterdir() if p.is_dir() and p.name != "duckdb"] == [Path(first["folder"])]   # the failed one went
 
 
 def test_outputs_say_what_failed_and_the_command_line_still_raises(tmp_path, monkeypatch):
@@ -188,7 +188,7 @@ def test_auto_settles_the_table_and_says_so():
     done = cm.run_auto(A, B, "hr", "payroll", su.read_options(su.settings_of(None)), lines.append)
     assert done.chosen == ["emp_id"] and done.profile is None and lines
     assert su.setup_of(done.cmap).keys == ["emp_id"]
-    assert done.label.startswith("Worked out in ") and done.label.endswith("s - key: emp_id - comparing now")
+    assert done.label.startswith("Worked out in ") and done.label.endswith("s - key: emp_id - ready to compare")
     assert cm.decisions_label(done.notes) == f"{len(done.notes)} decisions - every one a cell in the column table"
     assert done.key_formats is None or done.key_formats[0]
     assert cm.auto_stopped(RuntimeError("x")) == "Auto stopped: x" and cm.key_formats_of([]) is None
@@ -204,7 +204,7 @@ def test_a_run_that_raises_leaves_no_folder_and_any_error_in_the_outputs_is_a_wa
     monkeypatch.setattr(cmp_, "engine_compare", boom)
     with pytest.raises(RuntimeError):
         real_run(A, B, cfg, opts)
-    assert [p for p in (work / "work").iterdir()] == []
+    assert [p for p in (work / "work").iterdir() if p.name != "duckdb"] == []
     monkeypatch.undo()
     monkeypatch.setenv("COMPARE_WORK_DIR", str(tmp_path / "work2"))
     run, A, B = _run(tmp_path, monkeypatch)

@@ -525,7 +525,7 @@ def run_config(body: ConfigIn, ws: Workspace = Depends(workspace)) -> dict:
                                filter_rows=rows, names={"A": boxes["A"]["name"], "B": boxes["B"]["name"]})
                 ws.data["cmap_rev"] = ws.data.get("cmap_rev", 0) + 1           # a new table is a new version
                 ws.data["filters_rev"] = ws.data.get("filters_rev", 0) + 1
-                for k in ("auto_notes", "key_formats", "data_match", "filter_for", "looks_like", "looks_said"):
+                for k in ("auto_notes", "auto_summary", "key_formats", "data_match", "filter_for", "looks_like", "looks_said"):
                     ws.data.pop(k, None)                  # load_config pops these too; the old pair's sample goes
                 looks, looks_said = su.sniff_sides(A, B, sw.opts(ws))     # sampled now, so the setup page need not wait for the Compare
                 ws.data.update(looks_like=looks, looks_said=looks_said)

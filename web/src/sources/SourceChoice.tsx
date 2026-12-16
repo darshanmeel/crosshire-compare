@@ -5,9 +5,9 @@ import type { How, Tag } from "./types";
 
 const HOW: [How, string][] = [["upload", "Upload"], ["path", "Path on disk"], ["database", "Database"]];
 
-export function SourceChoice({ tag, value, onChange }: { tag: Tag; value: How; onChange: (h: How) => void }) {
+export function SourceChoice({ tag, name, value, onChange }: { tag: Tag; name: string; value: How; onChange: (h: How) => void }) {
   return (
-    <div className="src-seg" role="radiogroup" aria-label={tag === "P" ? "Source" : `Source for ${tag}`}>
+    <div className="src-seg" role="radiogroup" aria-label={`Source of ${name}`}>
       {HOW.map(([h, label]) => (
         <label key={h} className={value === h ? "on" : undefined}>
           <input type="radio" name={`how_${tag}`} checked={value === h} onChange={() => onChange(h)} />{label}
