@@ -6,6 +6,7 @@ import { body, json, mount, view, type Call } from "../sources/testkit";
 import { ProfilingPage, STALE } from "./ProfilingPage";
 import { NOTHING_STANDS_OUT } from "./ProfileView";
 import { defaults, entry, profile, profiling, T } from "./testkit";
+import { semantic } from "./column/Findings";
 
 const FREQ = { column: "emp_id", title: "", top: T(["Value", "Count", "%"], [["Support", 412, 13.73]]), bottom: T(["Value", "Count", "%"], [["Legal", 355, 11.83]]) };
 const CASTS = { columns: [{ column: "department", kind: "text", filled: 3000,
@@ -250,4 +251,9 @@ test("key candidates: the winner in its box, the others one line with a why fold
   await userEvent.click(within(screen.getByRole("group", { name: "Tables" })).getByRole("button", { name: /^Dependencies/ }));
   expect(screen.getByText(/Dependency matrix: every cell is 0/)).toHaveTextContent("· on every row.");
   expect(screen.queryByRole("table", { name: "Dependency matrix" })).toBeNull();
+});
+
+test("a column null on every row is called empty, not category", () => {
+  expect(semantic("notes", "text", 0, 3000, false)).toBe("empty");
+  expect(semantic("dept_name", "text", 9, 3000, false)).toBe("category");
 });

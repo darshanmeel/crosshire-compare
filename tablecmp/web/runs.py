@@ -4,6 +4,7 @@ worked out from phase 3's column table, names, switches and filters, whether the
 and Compare and Auto as jobs. The engine's objects stay here; the page gets a view of them."""
 from __future__ import annotations
 
+import dataclasses
 import hashlib
 import threading
 import time
@@ -184,6 +185,7 @@ def start_auto(ws: Workspace) -> dict:
     (setupws.put_table), its decisions noted in the Log and what it settled on held for the page's
     Auto panel. Nothing is compared: the person checks, then presses Compare."""
     def work(ctx: jobs.JobCtx) -> int:
+        t0 = time.perf_counter()                       # the whole job, as the panel's "Figured out in" says
         ws.data["compare_said"] = []
         ws.data.pop("auto_summary", None)
         A, B = side(ws, "A"), side(ws, "B")
@@ -192,7 +194,6 @@ def start_auto(ws: Workspace) -> dict:
         NA, NB = sw.names(ws)
         s = settings(ws)
         partial: dict = {}
-        t0 = time.perf_counter()
         try:
             done = comparing.run_auto(A, B, NA, NB, su.read_options(s), ctx.say, before=sw.current_profile(ws),
                                       want_profile=bool(s["auto_profile"]), found_partial=partial,
@@ -218,6 +219,7 @@ def start_auto(ws: Workspace) -> dict:
         if done.profile is not None:
             ws.data["profile"] = done.profile
         jobs.note(ws, "Auto decisions", comparing.decisions_label(done.notes), done.notes)
+        done = dataclasses.replace(done, seconds=time.perf_counter() - t0)
         ws.data["auto_summary"] = comparing.auto_summary(done, done.cmap, sw.rev(ws))
         ctx.label = done.label
         return len(done.notes)

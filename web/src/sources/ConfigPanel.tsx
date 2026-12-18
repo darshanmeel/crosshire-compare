@@ -182,7 +182,7 @@ export function ConfigPanel() {
             <span className="lbl">Run with other files</span>
             {(["A", "B"] as const).map((t) => (
               <div className="row" key={t}>
-                <label className="lbl w" htmlFor={`${id}-other-${t}`}>Other file for {t === "A" ? "Left" : "Right"}</label>
+                <label className="lbl" htmlFor={`${id}-other-${t}`}>Other file for {t === "A" ? "Left" : "Right"}</label>
                 <input id={`${id}-other-${t}`} type="text" className="in mono grow" placeholder="the same layout, another day"
                        value={t === "A" ? left : right} onChange={(e) => (t === "A" ? setLeft : setRight)(e.target.value)} />
               </div>

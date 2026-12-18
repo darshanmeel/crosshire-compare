@@ -71,3 +71,14 @@ def test_auto_picks_the_same_types_with_the_date_gate(pair, tmp_path):
     if pair == "synthetic":
         kinds = {sp: k for sp, (k, *_rest) in zip([s.canon for s in specs_from(build_table(A, B))], gated[1])}
         assert kinds["code8"] == "number" and kinds["iso"] == "date" and kinds["stamp"] == "timestamp"
+
+
+def test_a_value_infinity_does_not_stop_the_type_probe(tmp_path):
+    """'infinity' reads as an infinite timestamp; the time-of-day count used to cast it to TIME, which throws."""
+    a = tmp_path / "a.csv"
+    a.write_text("id,when\n" + "".join(f"{i},{'infinity' if i % 5 == 0 else f'2024-01-{1 + i % 28:02d} 10:30:00'}\n"
+                                       for i in range(50)), encoding="utf-8")
+    A = _side(a, "A")
+    specs = specs_from(build_table(A, _side(a, "B")))
+    got = auto.probe_types(A, specs, "A", OPTS)["when"]
+    assert got["has_time"] >= 40 and got["anydate"] == 50

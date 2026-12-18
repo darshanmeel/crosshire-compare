@@ -29,6 +29,7 @@ export function Findings({ items, label = "Findings", warningsOnly }: { items: F
 export function semantic(column: string, kind: string, distinct: number, rows: number, isKey: boolean, shape = ""): string {
   const n = column.replace(/([a-z])([A-Z])/g, "$1 $2").toLowerCase();
   const has = (...w: string[]) => w.some((x) => new RegExp(`(^|[^a-z])${x}`).test(n));
+  if (distinct === 0 && !isKey) return "empty";       // null on every row: nothing to guess from
   if (isKey || has("id", "key", "no$", "number", "code$") && distinct >= 0.9 * rows) return "identifier";
   if (kind === "boolean" || distinct === 2 && has("is", "has", "active", "flag", "enabled")) return "flag";
   if (kind === "timestamp") return "event time";

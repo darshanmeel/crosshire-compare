@@ -2,6 +2,7 @@
 // side alone has, muted, at the bottom (the server sorts them so). Every control writes one cell of
 // the column table (POST /api/setup/cell); the server makes the table whole again and sends it back.
 import { useEffect, useId, useLayoutEffect, useRef, useState, type RefObject } from "react";
+import { createPortal } from "react-dom";
 import { useVirtualizer } from "@tanstack/react-virtual";
 import type { Editable, PossibleTypes, Row, SetupReady } from "../setup/api";
 import { setView } from "../shell/view";
@@ -78,18 +79,32 @@ function CouldBe({ row, i, si, ways, busy, edit, typeRef }: {
 }) {
   const [open, setOpen] = useState(false);
   const [at, setAt] = useState({ top: 0, left: 0 });
-  const box = useRef<HTMLDivElement>(null), chip = useRef<HTMLButtonElement>(null);
+  const box = useRef<HTMLDivElement>(null), chip = useRef<HTMLButtonElement>(null), pop = useRef<HTMLDivElement>(null);
   const id = useId();
   useEffect(() => {
     if (!open) return;
-    const away = (e: MouseEvent) => { if (!box.current?.contains(e.target as Node)) setOpen(false); };
+    const away = (e: MouseEvent) => { const t = e.target as Node; if (!box.current?.contains(t) && !pop.current?.contains(t)) setOpen(false); };
     const key = (e: KeyboardEvent) => { if (e.key === "Escape") { setOpen(false); chip.current?.focus(); } };
-    const gone = () => setOpen(false);       // the popover is fixed under the chip, so a scroll closes it
+    const gone = (e: Event) => { if (!pop.current?.contains(e.target as Node)) setOpen(false); };   // fixed under the chip: a scroll or a new size closes it
     addEventListener("mousedown", away);
     addEventListener("keydown", key);
     addEventListener("scroll", gone, true);
-    return () => { removeEventListener("mousedown", away); removeEventListener("keydown", key); removeEventListener("scroll", gone, true); };
+    addEventListener("resize", gone);
+    return () => { removeEventListener("mousedown", away); removeEventListener("keydown", key); removeEventListener("scroll", gone, true); removeEventListener("resize", gone); };
   }, [open]);
+  // drawn on the page's body (the table's box would cut it), kept inside the window and above the Compare bar:
+  // moved left when it would run off the right edge, opened above the chip when there is no room below
+  useLayoutEffect(() => {
+    const el = pop.current, c = chip.current?.getBoundingClientRect();
+    if (!open || !el || !c) return;
+    const bar = document.querySelector(".compare-bar")?.getBoundingClientRect();
+    const B = (bar && bar.height && bar.top > c.bottom ? bar.top : innerHeight) - 8;
+    const r = el.getBoundingClientRect();
+    const top = c.bottom + 4 + r.height > B && c.top - 4 - r.height >= 8 ? c.top - 4 - r.height : c.bottom + 4;
+    const left = Math.max(8, Math.min(c.left, innerWidth - 8 - r.width));
+    if (top !== at.top || left !== at.left) setAt({ top, left });
+  }, [open, at]);
+  useEffect(() => { if (open) pop.current?.querySelector("button")?.focus(); }, [open]);
   const toggle = () => {
     const r = chip.current?.getBoundingClientRect();
     if (r) setAt({ top: r.bottom + 4, left: r.left });
@@ -104,8 +119,8 @@ function CouldBe({ row, i, si, ways, busy, edit, typeRef }: {
               aria-label={`Types ${name} could be`} onClick={toggle}>
         could be {list.length}<Icon name="chevron" size="sm" />
       </button>
-      {open && (
-        <div className="cols-could-pop" id={id} role="dialog" aria-label={`Types ${name} could be`} style={at}>
+      {open && createPortal(
+        <div ref={pop} className="cols-could-pop" id={id} role="dialog" aria-label={`Types ${name} could be`} style={at}>
           {list.map((w) => (
             <button key={w.label} type="button" disabled={busy} aria-label={`Read ${name} as ${w.label}`}
                     title={w.format ? `Reads as ${w.format} - opens this pair's steps to set the format` : `Read as ${w.type}`}
@@ -116,7 +131,7 @@ function CouldBe({ row, i, si, ways, busy, edit, typeRef }: {
                       if (w.format && si >= 0) setView({ view: "values", pair: si });
                     }}>{w.label}</button>
           ))}
-        </div>
+        </div>, document.body
       )}
     </div>
   );

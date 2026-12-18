@@ -66,3 +66,12 @@ def test_report_rows_that_differ_share_has_two_decimals(tmp_path, monkeypatch):
     run["result"].diff_rows = run["result"].matched_rows        # every paired row differs: 100.00%, not 100.0%
     html = build_report(run, A, B, "hr", "payroll", limit=20)
     assert re.search(r"rows \(100\.00%\) differ in", html) and not re.search(r"\(\d+\.\d%\)", html)
+
+
+def test_report_value_pairs_share_two_decimals_and_the_legend_names_no_colours(tmp_path, monkeypatch):
+    run, A, B = _run(tmp_path, monkeypatch)
+    html = build_report(run, A, B, "hr", "payroll", limit=20)
+    shares = re.findall(r'<td class="num">[\d,]+ · ([\d.]+)%</td>', html)
+    assert shares and all(re.fullmatch(r"\d+\.\d\d", s) for s in shares)
+    assert "· black" not in html and "· cream" not in html            # the tints follow the theme, the words did not
+    assert ".pcard{min-width:0" in html and ".legend{display:flex;flex-wrap:wrap" in html   # nothing runs off a phone

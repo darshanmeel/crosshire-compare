@@ -261,3 +261,13 @@ def test_auto_lists_its_candidates_and_one_can_be_used(c):
     assert 1 <= len(a["candidates"]) <= 5
     used = c.post("/api/setup/keys/use", json={"picks": [0]}, headers=W)          # Use on the Auto panel
     assert used.status_code == 200 and used.json()["keys"] == ["emp_id"]
+
+
+def test_figured_out_in_counts_the_whole_auto_job(c, monkeypatch):
+    """The panel's seconds cover the job, not only run_auto: the table put in place after it counts too."""
+    import time as _time
+    from tablecmp.web import setupws
+    load_pair(c)
+    put = setupws.put_table
+    monkeypatch.setattr(runs.sw, "put_table", lambda *a, **k: (_time.sleep(0.6), put(*a, **k))[1])
+    assert _auto(c)["auto"]["seconds"] >= 0.6

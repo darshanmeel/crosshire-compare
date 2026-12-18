@@ -49,7 +49,7 @@ def test_a_profile_and_the_lines_said_about_it(hr):
     assert pf.best_key(prof) == ["emp_id"]
     assert pf.ready_label(prof) == "Profile ready - key: emp_id"
     assert pf.keys_line(prof) == ("success", f"Key: **emp_id** - unique on every row. {prof['keys'][2]}.")
-    assert pf.fold_title(prof["stats"], "emp_id") == "**emp_id** - text · 3,000 distinct · 0.0% null"
+    assert pf.fold_title(prof["stats"], "emp_id") == "**emp_id** - text · 3,000 distinct · 0.00% null"
 
 
 def test_no_key_and_nothing_to_measure(nokey):
@@ -118,4 +118,4 @@ def test_fold_titles_one_index_for_every_column():
     t0 = time.perf_counter()
     titles = pf.fold_titles(stats, list(stats["Column"]))
     assert time.perf_counter() - t0 < 1.0
-    assert titles["c7"] == pf.fold_title(stats, "c7") == "**c7** - text · 7 distinct · 0.0% null"
+    assert titles["c7"] == pf.fold_title(stats, "c7") == "**c7** - text · 7 distinct · 0.00% null"

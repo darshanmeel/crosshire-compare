@@ -52,7 +52,8 @@ def probe_types(side: Side, specs: list[ColSpec], which: str, opts: ReadOptions
                  f"count(CASE WHEN contains({t}, '/') OR {cast_word(t)} THEN try_strptime({t}, '%d/%m/%Y') END)",
                  f"count(CASE WHEN contains({t}, '/') OR {cast_word(t)} THEN try_strptime({t}, '%m/%d/%Y') END)",
                  f"count({ts})",
-                 f"count(*) FILTER (WHERE CAST({ts} AS TIME) <> TIME '00:00:00')",
+                 # past its own date, as in sniff.py: CAST(... AS TIME) throws on an infinite timestamp
+                 f"count(*) FILTER (WHERE {ts} <> CAST(try_cast({ts} AS DATE) AS TIMESTAMP))",
                  f"count(try_cast({t} AS BOOLEAN))"]
         names.append(sp.canon)
     row = scratch().execute(f"SELECT {', '.join(aggs)} FROM (SELECT {', '.join(inner)} FROM "

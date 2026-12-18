@@ -6,7 +6,7 @@ import { HowValuesRead } from "./HowValuesRead";
 import { ValuesEditor } from "./ValuesEditor";
 import { getView, setView } from "../shell/view";
 import { json, mount, setup, stepsMeta, topValues, type Call } from "../setup/testkit";
-import { TransformBox } from "./TransformBox";
+import { TransformBox, numberToStart } from "./TransformBox";
 
 const META = stepsMeta();
 const TRY = { columns: ["In the file", "After the steps", "Compared as", "Converts"], rows: [["12,686.95", "12686.95", "12686.95", "yes"]], error: "" };
@@ -428,4 +428,10 @@ test("the top values: a step the server cannot read is said in its words", async
   mount(<TransformBox s={S} pair={1} inline />);
   expect(await screen.findByRole("alert")).toHaveTextContent("DuckDB says: no function called +*");
   expect(screen.queryByRole("table", { name: "Top values · HR" })).toBeNull();
+});
+
+test("a step's form starts a position at 1, a length at 6: part N split by S no longer opens on part 6", () => {
+  expect(numberToStart("part N split by S", "n")).toBe("1");
+  expect([numberToStart("characters from N, M long", "n"), numberToStart("characters from N, M long", "m")]).toEqual(["1", "4"]);
+  expect([numberToStart("left N characters", "n"), numberToStart("pad left to N with C", "n")]).toEqual(["6", "6"]);
 });

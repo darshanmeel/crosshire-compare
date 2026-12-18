@@ -13,6 +13,9 @@ import { profileLine, readLine, rowsAnswer, useFilters, useProfileHeld } from ".
 import { marks } from "../ui/marks";
 import { Disclosure } from "./Disclosure";
 
+/** What a fold says before both sides are loaded - its parts would ask the server for what is not there yet. */
+export const LOAD_BOTH = "Load both sides first";
+
 /** The Rows page, scrolled to one of its parts. */
 const toRows = (anchor = "rows-top") => setView({ view: "rows", anchor });
 
@@ -60,9 +63,9 @@ export function RowsDisclosure() {
   const f = useFilters(ready).data;
   const [bucket] = useBucketColumn();
   return (
-    <Disclosure name="rows" n="03" title="Rows" answer={rowsAnswer(s, k, src, f, bucket)}
+    <Disclosure name="rows" n="03" title="Rows" answer={ready ? rowsAnswer(s, k, src, f, bucket) : LOAD_BOTH}
                 extra={<Button onClick={() => toRows()}>Edit rows</Button>}>
-      <RowsBody />
+      {ready ? <RowsBody /> : <p className="wb-line">{LOAD_BOTH}.</p>}
     </Disclosure>
   );
 }

@@ -248,12 +248,8 @@ button.chip { cursor: pointer; } button.chip:hover { color: var(--fs-accent); }
   display: flex; flex-direction: column; gap: 4px; padding: 8px; background: var(--fs-panel); border: 1px solid var(--fs-line); border-radius: var(--r-md);
   box-shadow: 0 8px 28px var(--fs-accent-dim); }
 .menu-pop.wide { width: min(560px, calc(100vw - 32px)); max-height: 460px; }
-/* on a phone the panel spans its toolbar or panel head, so it never runs off the screen */
-@media (max-width: 760px) {
-  .toolbar:has(> .menu), .panel-head:has(.menu), .rail:has(.menu), .sec-head:has(> .actions .menu) { position: relative; }
-  .menu { position: static; }
-  .menu-pop, .menu-pop.wide { left: 0; right: 0; width: auto; }
-}
+/* a panel lets an open menu out instead of cutting it; MenuButton keeps it inside the window */
+.panel:has(.menu-pop) { overflow: visible; }
 .search { display: inline-flex; align-items: center; gap: 8px; height: 34px; padding: 0 10px; border: 1px solid var(--fs-border2); border-radius: 999px; background: var(--fs-panel); color: var(--fs-text3); flex: 1 1 220px; max-width: 360px; }
 .search input { flex: 1 1 auto; min-width: 0; height: 30px; border: 0; outline: none; background: transparent; color: var(--fs-text); font-size: 13px; padding: 0; box-shadow: none; }
 .search:focus-within { border-color: var(--fs-accent); }
@@ -496,3 +492,6 @@ pre.cmd:focus-visible { outline: 2px solid var(--fs-accent); outline-offset: 2px
 }
 /* phone (decision 85): the stat tiles two a row, whatever the phone's width */
 @media (max-width: 600px) { .stat-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); } }
+
+/* a field reached by Tab or a scroll-to is kept clear of the sticky Compare bar (its height: CompareBar) */
+html { scroll-padding-bottom: calc(var(--bar-h, 0px) + 8px); }

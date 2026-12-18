@@ -1,7 +1,7 @@
 // web/src/columns/ColumnsBox.tsx - the Columns section's body: the toolbar (search, filter chips,
 // Match by data, Mapping, Add a column), the notes and panels under it, the pairing board in its
 // panel with the foot, and the setup card behind "Summary".
-import { useEffect, useState } from "react";
+import { useEffect, useId, useState } from "react";
 import { useCompareNow } from "../compare/useCompare";
 import { goToSection } from "../shell/view";
 import { marks } from "../ui/marks";
@@ -76,8 +76,8 @@ function ColumnsActions({ s, c }: { s: SetupReady; c: ColumnCalls }) {
 }
 
 /** Search, the filter chips with their counts, then the actions. The search waits 150 ms after typing. */
-function Toolbar({ s, c, p, autoChip, adding, setAdding }: {
-  s: SetupReady; c: ColumnCalls; p: Picked; autoChip: boolean; adding: boolean; setAdding: (b: boolean) => void;
+function Toolbar({ s, c, p, autoChip, adding, setAdding, addId }: {
+  s: SetupReady; c: ColumnCalls; p: Picked; autoChip: boolean; adding: boolean; setAdding: (b: boolean) => void; addId: string;
 }) {
   const v = useColumnView();
   const [q, setQ] = useState(v.search);
@@ -106,7 +106,7 @@ function Toolbar({ s, c, p, autoChip, adding, setAdding }: {
       </div>
       <div className="cols-acts">
         <ColumnsActions s={s} c={c} />
-        <Button icon="plus" aria-pressed={adding} disabled={c.busy} onClick={() => setAdding(!adding)}>Add a column</Button>
+        <Button id={addId} icon="plus" aria-pressed={adding} disabled={c.busy} onClick={() => setAdding(!adding)}>Add a column</Button>
       </div>
     </div>
   );
@@ -171,6 +171,7 @@ function Foot({ s, p, open, toggle }: { s: SetupReady; p: Picked; open: boolean;
 export function ColumnsBox({ s, c }: { s: SetupReady; c: ColumnCalls }) {
   const [open, setOpen] = useState(false);
   const [adding, setAdding] = useState(false);
+  const addId = useId();
   const v = useColumnView();
   const ways = usePossibleTypes(JSON.stringify(s.columns)).data;
   const auto = useCompareNow().data?.auto;
@@ -181,8 +182,8 @@ export function ColumnsBox({ s, c }: { s: SetupReady; c: ColumnCalls }) {
   const q = view.search.trim();
   return (
     <>
-      <Toolbar s={s} c={c} p={p} autoChip={autoChip} adding={adding} setAdding={setAdding} />
-      {adding && <AddColumn s={s} onClose={() => setAdding(false)} />}
+      <Toolbar s={s} c={c} p={p} autoChip={autoChip} adding={adding} setAdding={setAdding} addId={addId} />
+      {adding && <AddColumn s={s} onClose={() => { setAdding(false); document.getElementById(addId)?.focus(); }} />}
       <AddedColumns s={s} />
       <KeptNote s={s} />
       {!s.specs.length && (

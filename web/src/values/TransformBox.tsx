@@ -61,6 +61,11 @@ function ToleranceBox({ s, spec }: { s: SetupReady; spec: Spec }) {
 }
 
 /** The editor's head: A chip ⇄ B chip, the type both sides become, the case, how the pair was made. */
+/** The number a step's form starts with: a position (part N, characters from N) starts at the first; a
+ *  length or a width at 6, a second length at 4. */
+export const numberToStart = (op: string, k: string) =>
+  k === "n" ? (/^(part N|characters from N)/.test(op) ? "1" : "6") : "4";
+
 export function PairHead({ s, spec }: { s: SetupReady; spec: Spec }) {
   const send = useSetupSend();
   const m = useStepsMeta().data;
@@ -362,7 +367,7 @@ export function TransformBox({ s, pair: at, inline }: { s: SetupReady; pair?: nu
   const pick = (op: string) => {
     const names = m.steps[op] ?? [];
     if (!names.length) { void add({ op, params: {} }); return; }
-    setDraft({ op, params: Object.fromEntries(names.filter((k) => m.numeric.includes(k)).map((k) => [k, k === "n" ? "6" : "4"])) });
+    setDraft({ op, params: Object.fromEntries(names.filter((k) => m.numeric.includes(k)).map((k) => [k, numberToStart(op, k)])) });
   };
   const draftStep = (): Step | null => draft && {
     op: draft.op, params: Object.fromEntries((m.steps[draft.op] ?? []).map((k) => [k, k === "fmt" ? (draft.params[k] ?? "").trim() : draft.params[k] ?? ""])),

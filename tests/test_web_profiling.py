@@ -63,7 +63,7 @@ def test_profile_runs_as_a_job_and_the_page_gets_it_as_rows(c, tmp_path):
     assert p["deps"]["columns"] == DEP_COLS and p["corr"]["columns"] == CORR_COLS
     assert p["freq"]["columns"] == ["emp_id", "first_name", "last_name", "department", "salary", "hire_date", "active"]
     assert p["freq"]["picked"] == ["emp_id"]
-    assert p["freq"]["titles"]["emp_id"] == "**emp_id** - text · 3,000 distinct · 0.0% null"
+    assert p["freq"]["titles"]["emp_id"] == "**emp_id** - text · 3,000 distinct · 0.00% null"
     d = c.get("/api/profiling/defaults", params={"name": "HR"}).json()
     assert v["stale"] is False and d["csv_name"] == "HR__profile.csv"
     assert d["save_folder"] == str(tmp_path / "out" / f"HR__{v['made']}")
@@ -80,7 +80,7 @@ def test_a_column_with_an_odd_name_has_its_frequencies(c, tmp_path):
     assert profile(c)["state"] == "done"
     f = c.get("/api/profiling/freq", params={"column": "a/b %"}).json()
     assert f["column"] == "a/b %" and f["top"]["rows"] == [["x", 2, 66.67], ["y", 1, 33.33]]
-    assert f["title"] == "**a/b %** - text · 2 distinct · 0.0% null"
+    assert f["title"] == "**a/b %** - text · 2 distinct · 0.00% null"
     r = c.get("/api/profiling/freq", params={"column": "nope"})
     assert r.status_code == 404 and r.json()["detail"] == "No column called nope in this profile."
 

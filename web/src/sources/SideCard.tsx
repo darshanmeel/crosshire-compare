@@ -188,7 +188,12 @@ export function SideCard({ tag, meta, compact = false, extra }: { tag: Tag; meta
       {db.fetching ? db.line : load.isPending ? "Reading the rows…" : single ? "Load" : `Load ${tag}`}{again && !db.fetching && !load.isPending && " again"}
     </Button>
   );
-  const close = (e: KeyboardEvent) => { if (e.key === "Escape") setOpen(null); };
+  const close = (e: KeyboardEvent) => {   // Esc folds the panel; focus goes back to its toggle, not to the page
+    if (e.key !== "Escape") return;
+    const panel = (e.currentTarget as HTMLElement).id;
+    setOpen(null);
+    document.querySelector<HTMLElement>(`[aria-controls="${panel}"]`)?.focus();
+  };
   const newCols = cols.length > 0 && (!loaded || cols.join("\u0000") !== view!.columns.join("\u0000"));
   const dirty = loaded && (newCols || changedSinceLoad(tag, view, askedNow));   // Load comes back to the fore
   // the values on offer would be the loaded file's, not this one's (renamed columns differ from the file's by design)

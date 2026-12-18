@@ -36,8 +36,9 @@ h1{font-family:var(--font-display);font-weight:400;font-size:clamp(32px,5vw,54px
 h1 em{font-style:italic;color:var(--fs-accent)}
 .lede{max-width:70ch;font-size:16.5px;color:var(--fs-text2);margin:0}
 .lede b{font-weight:500;color:var(--fs-text)}
+p,li,h1,h2,h3,b,.sec-sub,.k{overflow-wrap:anywhere}.m{min-width:0}
 .pills{display:flex;flex-wrap:wrap;gap:7px;margin-top:26px}
-.pill{font-family:var(--font-mono);font-size:10.5px;letter-spacing:.06em;padding:5px 11px;border:1px solid var(--fs-line);border-radius:100px;color:var(--fs-text3)}
+.pill{max-width:100%;overflow-wrap:anywhere;font-family:var(--font-mono);font-size:10.5px;letter-spacing:.06em;padding:5px 11px;border:1px solid var(--fs-line);border-radius:100px;color:var(--fs-text3)}
 .sec{padding:clamp(34px,4vw,56px) 0;border-bottom:1px solid var(--fs-border)}
 .sec-head{display:grid;grid-template-columns:64px 1fr;gap:0 22px;margin-bottom:22px}
 .sec-num{font-family:var(--font-mono);font-size:11px;letter-spacing:.1em;color:var(--fs-accent);padding-top:9px}
@@ -77,10 +78,10 @@ tr.b td{background:var(--fs-side-b-bg);color:var(--fs-text)}
 td.side{font-family:var(--font-mono);font-size:10.5px;letter-spacing:.12em;text-transform:uppercase;color:var(--fs-text3)}
 tr.a td.side{color:var(--fs-side-a);font-weight:600}tr.b td.side{color:var(--fs-side-b);font-weight:600}
 tr.a td.diff,tr.b td.diff{background:var(--fs-diff-bg)!important;box-shadow:inset 0 0 0 1px var(--fs-diff-edge);color:var(--fs-text);font-weight:600}
-.legend{display:flex;gap:14px;margin:0 0 10px;font-family:var(--font-mono);font-size:10.5px;letter-spacing:.1em;text-transform:uppercase}
+.legend{display:flex;flex-wrap:wrap;gap:8px 14px;margin:0 0 10px;font-family:var(--font-mono);font-size:10.5px;letter-spacing:.1em;text-transform:uppercase}
 .legend span{padding:3px 10px;border-radius:3px;border:1px solid var(--fs-line)}
-.pgrid{display:grid;grid-template-columns:repeat(auto-fill,minmax(280px,1fr));gap:14px;margin:12px 0 18px}
-.pcard{border:1px solid var(--fs-line);border-radius:var(--r-md);padding:10px 12px;background:var(--fs-panel)}
+.pgrid{display:grid;grid-template-columns:repeat(auto-fill,minmax(min(280px,100%),1fr));gap:14px;margin:12px 0 18px}
+.pcard{min-width:0;overflow-x:auto;border:1px solid var(--fs-line);border-radius:var(--r-md);padding:10px 12px;background:var(--fs-panel)}
 .pcard .k{font-family:var(--font-mono);font-size:10.5px;letter-spacing:.12em;text-transform:uppercase;color:var(--fs-accent);margin-bottom:6px}
 .pcard table{font-size:12px}
 .legend .la{background:var(--fs-side-a-bg);color:var(--fs-side-a);border-color:var(--fs-side-a-edge)}.legend .lb{background:var(--fs-side-b-bg);color:var(--fs-side-b);border-color:var(--fs-side-b-edge)}
@@ -97,8 +98,9 @@ tr.gap td{padding:0;height:6px;background:var(--fs-bg);border:0}
 .verdict .w{font-family:var(--font-display);font-weight:400;font-size:26px;color:var(--fs-text)}
 .verdict.ok .w{color:var(--fs-pos)}.verdict.warn .w{color:var(--fs-warn)}.verdict.bad .w{color:var(--fs-neg)}
 .verdict .r{font-family:var(--font-mono);font-size:11px;color:var(--fs-text3)}
-.vp{display:grid;grid-template-columns:repeat(auto-fill,minmax(260px,1fr));gap:12px;margin:14px 0 4px}
+.vp{display:grid;grid-template-columns:repeat(auto-fill,minmax(min(260px,100%),1fr));gap:12px;margin:14px 0 4px}
 .vp .pcard .k{display:flex;justify-content:space-between}
+.vp td{white-space:normal;overflow-wrap:anywhere}
 .vp .pcard .k span{color:var(--fs-neg)}
 details{margin-top:8px}summary{cursor:pointer;font-family:var(--font-mono);font-size:11px;color:var(--fs-text3)}
 details pre{font-family:var(--font-mono);font-size:11px;white-space:pre-wrap;color:var(--fs-text2);background:var(--fs-surface);padding:12px;border-radius:var(--r-sm);max-height:420px;overflow:auto}
@@ -319,7 +321,7 @@ def _value_pairs(pairs: dict[str, pd.DataFrame], res: Outcome, top: int = 15) ->
     for col in order:
         n = res.diffs_by_column.get(col, int(pairs[col]["n"].sum()))
         rows = "".join(f'<tr><td>{esc(r["a"])} → {esc(r["b"])}</td>'
-                       f'<td class="num">{int(r["n"]):,} · {float(r["pct"]):.0f}%</td></tr>'
+                       f'<td class="num">{int(r["n"]):,} · {float(r["pct"]):.2f}%</td></tr>'
                        for _, r in pairs[col].iterrows())
         note = ('<div class="small">every matched row differs on this column - two fields paired by mistake, '
                 'or a value that converts on one side only</div>'
@@ -494,7 +496,7 @@ def build_report(run: dict, A: Side, B: Side, name_a: str, name_b: str, limit: i
         df, marks = differing_rows(run, keys, cols, cap)
         parts.append(f"""<section class="sec" id="rows"><div class="sec-head"><div class="sec-num">{sec()}</div><div><h2 class="sec-h">Rows that <em>differ.</em></h2>
 <div class="sec-sub">{esc(name_a)} above {esc(name_b)} · {min(res.diff_rows, cap):,} of {res.diff_rows:,} rows · capped at {limit:,} rows or {CELL_BUDGET:,} cells · differing cells marked</div></div></div>
-<div class="body"><div class="legend"><span class="la">{esc(name_a)} · black</span><span class="lb">{esc(name_b)} · cream</span></div>{_pairs_table(df, marks, keys, name_a, name_b)}</div></section>""")
+<div class="body"><div class="legend"><span class="la">{esc(name_a)}</span><span class="lb">{esc(name_b)}</span></div>{_pairs_table(df, marks, keys, name_a, name_b)}</div></section>""")
 
     for tag, sid, name, total in (("left_only", "only-a", name_a, res.only_left),
                                   ("right_only", "only-b", name_b, res.only_right)):

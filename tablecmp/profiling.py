@@ -78,14 +78,14 @@ def fold_title(stats: pd.DataFrame, col: str) -> str:
     """A column's fold under Value frequencies: its name, type, distinct count and null share."""
     by_col = stats.set_index("Column")
     return (f"**{col}** - {by_col.at[col, 'Type']} · {by_col.at[col, 'Distinct']:,} distinct · "
-            f"{by_col.at[col, 'Null %']}% null")
+            f"{by_col.at[col, 'Null %']:.2f}% null")
 
 
 def fold_titles(stats: pd.DataFrame, cols: list[str]) -> dict[str, str]:
     """fold_title for many columns with one pass over the statistics, not one index per column."""
     by_col = stats.set_index("Column")
     return {c: (f"**{c}** - {by_col.at[c, 'Type']} · {by_col.at[c, 'Distinct']:,} distinct · "
-                f"{by_col.at[c, 'Null %']}% null") for c in cols}
+                f"{by_col.at[c, 'Null %']:.2f}% null") for c in cols}
 
 
 def csv_bytes(df: pd.DataFrame) -> bytes:

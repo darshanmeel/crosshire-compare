@@ -3,9 +3,10 @@
 import { useSetup, type Settings } from "../setup/api";
 import { HowValuesRead } from "../values/HowValuesRead";
 import { Disclosure } from "./Disclosure";
+import { LOAD_BOTH } from "./RowsDisclosure";
 
 export function valuesAnswer(s: Settings | undefined): string {
-  if (!s) return "…";
+  if (!s) return LOAD_BOTH;
   return `tolerance ${s.tolerance} · case ${s.ignore_case ? "ignore" : "exact"} · trim ${s.trim ? "on" : "off"} · empty is null ${s.empty_as_null ? "on" : "off"}`;
 }
 
@@ -14,7 +15,7 @@ export function ValuesDisclosure() {
   const settings = s?.ready ? s.settings : undefined;
   return (
     <Disclosure name="values" n="04" title="How values are read" answer={valuesAnswer(settings)}>
-      {settings && <HowValuesRead settings={settings} />}
+      {settings ? <HowValuesRead settings={settings} /> : <p className="wb-line">{LOAD_BOTH}.</p>}
     </Disclosure>
   );
 }

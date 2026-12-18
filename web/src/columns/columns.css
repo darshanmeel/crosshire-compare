@@ -125,9 +125,9 @@
 .cols-chips { display: flex; flex-wrap: wrap; gap: 6px; }
 .cols-chip { height: 36px; background: var(--fs-surface2); border-color: var(--fs-line); font-weight: 400; white-space: nowrap; }
 .cols-chip .c { font-family: var(--font-mono); font-size: 12px; font-variant-numeric: tabular-nums; color: var(--fs-text2); }
-.cols-chip[aria-pressed="true"] { background: var(--fs-accent-bg); border-color: var(--fs-accent-edge); box-shadow: inset 0 0 0 1px var(--fs-accent-edge);
+.fchip.cols-chip[aria-pressed="true"] { background: var(--fs-accent-bg); border-color: var(--fs-accent-edge); box-shadow: inset 0 0 0 1px var(--fs-accent-edge);
   color: var(--fs-text); font-weight: 500; }
-.cols-chip[aria-pressed="true"] .c { color: var(--fs-text); opacity: 1; }
+.fchip.cols-chip[aria-pressed="true"] .c { color: var(--fs-text); opacity: 1; }
 .cols-chip-dot, .cols-dot i { display: block; width: 8px; height: 8px; border-radius: 50%; background: var(--fs-warn-dot); flex: none; }
 .cols-acts { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; margin-left: auto; }
 .cols-acts .menu-pop { display: flex; flex-direction: column; gap: 6px; padding: 8px; }
@@ -151,10 +151,10 @@
 .cols-could-chip { display: inline-flex; align-items: center; gap: 4px; min-height: 32px; padding: 0 8px; border: 1px dashed var(--fs-warn);
   border-radius: 999px; background: var(--fs-warn-bg); color: var(--fs-text); font-family: var(--font-mono); font-size: 12px; cursor: pointer; white-space: nowrap; }
 .cols-could-chip[aria-expanded="true"] { border-style: solid; }
-.cols-could-pop { position: fixed; z-index: 30; display: flex; flex-direction: column; gap: 2px; min-width: 200px;
+.cols-could-pop { position: fixed; z-index: 30; display: flex; flex-direction: column; gap: 2px; min-width: 200px; max-width: calc(100vw - 16px); max-height: calc(100vh - 16px); overflow: auto;
   padding: 6px; border: 1px solid var(--fs-line); border-radius: var(--r-sm); background: var(--fs-panel); box-shadow: var(--fs-shadow-lg); }
 .cols-could-pop button { min-height: 32px; padding: 0 8px; border: 0; border-radius: var(--r-sm); background: transparent; color: var(--fs-text);
-  font-family: var(--font-mono); font-size: 12px; text-align: left; cursor: pointer; white-space: nowrap; }
+  font-family: var(--font-mono); font-size: 12px; text-align: left; cursor: pointer; overflow-wrap: anywhere; }
 .cols-could-pop button:hover { background: var(--fs-accent-subtle); color: var(--fs-accent); }
 .cols-could-pop button:disabled { color: var(--fs-text4); cursor: default; }
 

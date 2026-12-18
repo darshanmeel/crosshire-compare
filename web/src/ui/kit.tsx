@@ -1,6 +1,7 @@
 // The shared UI pieces, on the classes in styles.css. Each is a thin
 // wrapper over a real control: buttons are <button>, toggles say aria-pressed, groups say role="group".
 import { useEffect, useId, useLayoutEffect, useRef, useState, type ButtonHTMLAttributes, type CSSProperties, type InputHTMLAttributes, type ReactNode, type TextareaHTMLAttributes } from "react";
+import { createPortal } from "react-dom";
 import { copyText } from "./copy";
 import { Icon, type IconName } from "./icons";
 
@@ -78,12 +79,15 @@ export function MenuButton({ label, group, wide, className = "fchip", children, 
   const [place, setPlace] = useState<CSSProperties>();
   const box = useRef<HTMLDivElement>(null), btn = useRef<HTMLButtonElement>(null), pop = useRef<HTMLDivElement>(null);
   const id = useId();
-  // the panel stays inside the window and inside the nearest box that clips it (a .panel with overflow: hidden,
-  // a scroll root): moved sideways and narrowed to fit, opened upwards when there is more room above
+  // the panel stays inside the window, above the sticky Compare bar and inside the nearest box that clips it
+  // (a scroll root; a .panel lets it out while it is open): moved sideways and narrowed to fit, opened
+  // upwards when there is more room above
   useLayoutEffect(() => {
     const el = pop.current, at = pop.current?.offsetParent ?? box.current;
     if (!open || !el || !at) { setPlace(undefined); return; }
     let L = 8, T = 8, R = innerWidth - 8, B = innerHeight - 8;
+    const bar = document.querySelector(".compare-bar")?.getBoundingClientRect();
+    if (bar && bar.height && !box.current?.closest(".compare-bar") && bar.top > (btn.current?.getBoundingClientRect().bottom ?? 0)) B = Math.min(B, bar.top - 8);
     for (let p = box.current?.parentElement; p; p = p.parentElement) {
       const cs = getComputedStyle(p);
       if (cs.overflowX !== "visible" || cs.overflowY !== "visible") {
@@ -104,12 +108,14 @@ export function MenuButton({ label, group, wide, className = "fchip", children, 
     if (!open) return;
     const away = (e: MouseEvent) => { if (!box.current?.contains(e.target as Node)) setOpen(false); };
     const key = (e: KeyboardEvent) => { if (e.key === "Escape") { setOpen(false); btn.current?.focus(); } };
+    const shut = () => setOpen(false);      // a new window size: placed afresh on the next open
     addEventListener("mousedown", away);
     addEventListener("keydown", key);
-    return () => { removeEventListener("mousedown", away); removeEventListener("keydown", key); };
+    addEventListener("resize", shut);
+    return () => { removeEventListener("mousedown", away); removeEventListener("keydown", key); removeEventListener("resize", shut); };
   }, [open]);
   return (
-    <div className="menu" ref={box}>
+    <div className="menu" ref={box} onBlur={(e) => { if (e.relatedTarget && !box.current?.contains(e.relatedTarget as Node)) setOpen(false); }}>
       <button ref={btn} type="button" className={className} aria-expanded={open} aria-controls={id} onClick={() => setOpen(!open)} {...rest}>
         {label}<Icon name="chevron" size="sm" />
       </button>
@@ -311,6 +317,14 @@ export function Drawer({ title, label, onClose, children }: { title: ReactNode; 
   const docked = useDocked();
   const dockedNow = useRef(docked);
   dockedNow.current = docked;
+  // first, so that on close the page behind is usable again before focus goes back to the opener
+  useEffect(() => {
+    if (docked) return;
+    const behind = [...(ref.current?.parentElement?.children ?? [])]
+      .filter((el): el is HTMLElement => el instanceof HTMLElement && el !== ref.current && !el.classList.contains("drawer-scrim") && !el.inert);
+    behind.forEach((el) => { el.inert = true; });
+    return () => behind.forEach((el) => { el.inert = false; });
+  }, [docked]);
   useEffect(() => {
     const back = document.activeElement as HTMLElement | null;
     ref.current?.focus();
@@ -323,14 +337,10 @@ export function Drawer({ title, label, onClose, children }: { title: ReactNode; 
     addEventListener("keydown", key);
     return () => { removeEventListener("keydown", key); back?.focus?.(); };
   }, []);
-  useEffect(() => {
-    if (docked) return;
-    const behind = [...(ref.current?.parentElement?.children ?? [])]
-      .filter((el): el is HTMLElement => el instanceof HTMLElement && el !== ref.current && !el.classList.contains("drawer-scrim") && !el.inert);
-    behind.forEach((el) => { el.inert = true; });
-    return () => behind.forEach((el) => { el.inert = false; });
-  }, [docked]);
-  return (
+  // drawn as a child of the page's .app wherever it is opened from (a source card, say), so it docks as a
+  // column beside the page and, undocked, makes the whole page behind it inert
+  const [host] = useState(() => (typeof document === "undefined" ? null : document.querySelector<HTMLElement>(".app")));
+  const drawer = (
     <>
       {!docked && <div className="drawer-scrim" aria-hidden="true" onClick={onClose} />}
       <div ref={ref} className={docked ? "drawer docked" : "drawer"} role="dialog" aria-modal={!docked}
@@ -340,6 +350,7 @@ export function Drawer({ title, label, onClose, children }: { title: ReactNode; 
       </div>
     </>
   );
+  return host ? createPortal(drawer, host) : drawer;
 }
 
 export function StatGrid({ stats }: { stats: { label: string; value: ReactNode; sub?: ReactNode }[] }) {
