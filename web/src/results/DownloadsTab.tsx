@@ -11,7 +11,7 @@ import type { RunView } from "../compare/types";
 import { goToSection, setView } from "../shell/view";
 import { Icon } from "../ui/icons";
 import { Button, Command, InfoTip, LinkButton, Loading, num, plural, usePhone } from "../ui/kit";
-import { download, fileUrl, filesKey, size, useRunFiles, type FilesView } from "./detailApi";
+import { download, fileUrl, filesKey, pickedUrl, size, useRunFiles, type FilesView } from "./detailApi";
 import { Failed } from "./Failed";
 import { FolderSave } from "./FolderSave";
 import { countsOf } from "./types";
@@ -125,7 +125,9 @@ export function DownloadsTab({ run, limit }: { run: RunView; limit: number }) {
     if (on) s.add(name); else s.delete(name);
     setPicked(s);
   };
-  const getSelected = () => sel.forEach((n, i) => setTimeout(() => download(fileUrl(run.id, n), n), i * 250));
+  // one file as itself; several as one zip, since a browser holds back several downloads started at once
+  const getSelected = () => (sel.length === 1 ? download(fileUrl(run.id, sel[0]), sel[0])
+                                              : download(pickedUrl(run.id, sel), `${pair}__picked.zip`));
   const command = `python -m tablecmp.run ${d.config?.name ?? `${pair}__config.json`} \\\n  --left <new ${NA} file> --right <new ${NB} file> --out results`;
 
   const zip = d.zip
@@ -141,7 +143,7 @@ export function DownloadsTab({ run, limit }: { run: RunView; limit: number }) {
       <div className="toolbar rd-dl-bar">
         {phone && zip}
         <FolderSave runId={run.id} what="all" field="Run folder" label="Save everything to folder" folder={d.save_folder} onSaved={put} />
-        <Button disabled={sel.length === 0} onClick={getSelected}>Download selected · {num(sel.length)}</Button>
+        <Button disabled={sel.length === 0} onClick={getSelected} title={sel.length > 1 ? "The ticked files as one zip" : undefined}>Download selected · {num(sel.length)}</Button>
         {!phone && zip}
       </div>
       {act.error && <Failed error={act.error} />}

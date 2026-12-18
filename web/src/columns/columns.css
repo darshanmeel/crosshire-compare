@@ -10,6 +10,11 @@
 .cols-tbl .w-steps { width: 92px; }   /* without a width, fixed layout left Transform 0 px wide */
 .cols-tbl .w-case { width: 116px; }
 .cols-tbl .w-more { width: 36px; padding: 0; }
+@media (max-width: 1365px) {   /* 1280: the right area is about 870 px - narrower name, type and case columns */
+  .cols-tbl { min-width: 860px; } .cols-tbl.cols-run { min-width: 840px; }
+  .cols-tbl .w-col { width: 136px; } .cols-tbl .w-type { width: 152px; } .cols-tbl .w-case { width: 100px; }
+  .cols-tbl .seg.mini button { padding: 0 7px; }   /* the Role switch and its status dot fit 184 px */
+}
 .cols-run .w-role { width: 120px; }
 .cols-tbl td { overflow: hidden; }
 .cols-tbl td.swap { padding: 0; display: table-cell; text-align: center; color: var(--fs-text3); }

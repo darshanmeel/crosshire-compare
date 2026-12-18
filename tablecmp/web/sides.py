@@ -85,6 +85,8 @@ def side_view(ws: Workspace, tag: str) -> dict:
     s = p.side
     return {"tag": tag, "loaded": s.loaded, "name": s.name, "label": s.label, "origin": s.origin,
             "kind": s.kind, "rows": s.rows, "columns": s.columns, "cut": s.cut,
+            # the names the file has - what Rows to read filters and orders on, not the names shown
+            "file_columns": [c for c in (s.source_columns or s.columns) if c not in s.derived],
             "is_database": s.is_database, "conn": s.conn, "fetched_at": s.fetched_at,
             "snapshot": bool(s.cache_path),
             "sheet": s.sheet, "cell_range": s.cell_range, "stop_at_blank": s.stop_at_blank,

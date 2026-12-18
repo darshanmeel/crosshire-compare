@@ -22,7 +22,7 @@
 @media (max-width: 640px) { .row.format { flex-wrap: wrap; } }
 
 /* chips that are buttons: suggested keys, columns to list */
-.pairup button.chip, .profilebox button.chip { cursor: pointer; height: 30px; padding: 0 12px; border: 1px solid var(--fs-border2); background: var(--fs-panel); color: var(--fs-text); }
+.pairup button.chip, .profilebox button.chip { cursor: pointer; height: 36px; padding: 0 12px; border: 1px solid var(--fs-border2); background: var(--fs-panel); color: var(--fs-text); }
 .pairup button.chip:hover, .profilebox button.chip:hover { border-color: var(--fs-accent); color: var(--fs-accent); }
 .pairup button.chip.on, .profilebox button.chip.on { background: var(--fs-text); border-color: var(--fs-text); color: var(--fs-panel); }
 .pairup button.chip .ov, .profilebox button.chip .ov { color: var(--fs-text3); padding-left: 6px; border-left: 1px solid var(--fs-border2); }

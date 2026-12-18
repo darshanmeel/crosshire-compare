@@ -55,6 +55,9 @@ export type SaveOut = { tone: "success"; text: string; files: FilesView };
 
 export const filesKey = (runId: string, limit: number) => ["results", runId, "files", limit];
 export const fileUrl = (runId: string, name: string) => `/api/results/${runId}/file/${encodeURIComponent(name)}`;
+/** Several of the run's files as one zip - one download, which a browser lets through where it holds back several. */
+export const pickedUrl = (runId: string, names: string[]) =>
+  `/api/results/${runId}/picked.zip?${names.map((n) => `name=${encodeURIComponent(n)}`).join("&")}`;
 const one = { minimumFractionDigits: 1, maximumFractionDigits: 1 };
 /** A file's size with its unit: KB under a megabyte, so a small file is not "0.0 MB". */
 export const size = (bytes: number) =>

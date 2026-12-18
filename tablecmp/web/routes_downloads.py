@@ -4,6 +4,9 @@ paired rows, the zip and the Parquet copies on request, and saves to a folder on
 A file is served only by an exact name the run lists - never a path."""
 from __future__ import annotations
 
+import os
+import tempfile
+import zipfile
 from pathlib import Path
 from typing import Literal
 
@@ -11,6 +14,7 @@ import pandas as pd
 from fastapi import APIRouter, Depends, HTTPException, Query
 from fastapi.responses import FileResponse, HTMLResponse
 from pydantic import BaseModel, Field
+from starlette.background import BackgroundTask
 
 from .. import results as rs
 from ..compare import cd_occ, cells_table, have_paired, join_on, pair_views, paired_path, row_key
@@ -85,21 +89,47 @@ def report(run_id: str, limit: int | None = Query(None, ge=100, le=10_000), down
     return HTMLResponse(html, headers=headers)
 
 
+def _file_of(ws: Workspace, run: dict, name: str) -> Path:
+    """One of the run's files by the exact name it lists - the report written on its first ask."""
+    if not Path(run["folder"]).exists():
+        raise HTTPException(410, rs.GONE)
+    if name == f"{run['pair']}__report.html":
+        report_html(ws, run)
+    path = run["files"].get(name)
+    z = run.get("zip")
+    if path is None and z and Path(z).name == name:
+        path = Path(z)
+    if path is None or not Path(path).is_file():
+        raise HTTPException(404, f"This run has no file called {name}.")
+    return Path(path)
+
+
 @router.get("/{run_id}/file/{name}")
 def one_file(run_id: str, name: str, ws: Workspace = Depends(workspace)) -> FileResponse:
     with runs.reading(ws, run_id, "Downloads") as run:
-        if not Path(run["folder"]).exists():
-            raise HTTPException(410, rs.GONE)
-        if name == f"{run['pair']}__report.html":       # written on first ask
-            report_html(ws, run)
-        path = run["files"].get(name)
-        z = run.get("zip")
-        if path is None and z and Path(z).name == name:
-            path = Path(z)
-        if path is None or not Path(path).is_file():
-            raise HTTPException(404, f"This run has no file called {name}.")
-    p = Path(path)
+        p = _file_of(ws, run, name)
     return FileResponse(p, filename=p.name, media_type=rs.MIME.get(p.suffix, "application/octet-stream"))
+
+
+@router.get("/{run_id}/picked.zip")
+def picked_zip(run_id: str, name: list[str] = Query(..., min_length=1, max_length=64),
+               ws: Workspace = Depends(workspace)) -> FileResponse:
+    """The files ticked on Downloads as one zip - one download, which a browser lets through where
+    it holds back several started at once. Built in a temporary file, removed once sent."""
+    with runs.reading(ws, run_id, "Downloads") as run:
+        paths = [_file_of(ws, run, n) for n in dict.fromkeys(name)]
+        pair = run["pair"]
+    fd, tmp = tempfile.mkstemp(suffix=".zip")
+    os.close(fd)
+    try:
+        with zipfile.ZipFile(tmp, "w", zipfile.ZIP_DEFLATED) as z:
+            for p in paths:
+                z.write(p, p.name)
+    except BaseException:
+        os.unlink(tmp)
+        raise
+    return FileResponse(tmp, filename=f"{pair}__picked.zip", media_type="application/zip",
+                        background=BackgroundTask(os.unlink, tmp))
 
 
 @router.post("/{run_id}/paired")

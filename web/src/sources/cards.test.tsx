@@ -265,3 +265,17 @@ test("a side loaded from its upload shows one line - the file, uploaded, Replace
   expect(within(A).getByText("Drop a CSV, JSON, Parquet or Excel file")).toBeInTheDocument();
   expect(within(A).getByLabelText("CSV, JSON, Parquet or Excel file").closest("label.drop")).not.toBeNull();   // the whole zone picks
 });
+
+test("after a page reload Rows to read offers the loaded side's columns, though the card has no file picked", async () => {
+  // shown as id / pay (names typed over the header) - the filter runs on the file's own emp_id / salary
+  const PQ = view("A", { loaded: true, name: "HR", label: "hr_employees.csv", rows: 3000, columns: ["id", "pay"], file_columns: ["emp_id", "salary"] });
+  vi.stubGlobal("fetch", vi.fn(async (url: string) =>
+    url === "/api/sources/folders" ? json([]) : json(body({ sides: { A: PQ, B: view("B"), P: view("P") } }))));
+  mount(<SideCard tag="A" meta={META} />);
+  const A = screen.getByRole("region", { name: "File A" });
+  await waitFor(() => expect(within(A).getByLabelText("Name")).toHaveValue("HR"));
+  await userEvent.click(within(A).getByRole("button", { name: "Show details" }));
+  await userEvent.click(within(A).getByRole("button", { name: /^Rows to read/ }));
+  const panel = within(A).getByRole("group", { name: "Rows to read" });
+  expect(within(panel).getByLabelText("Column")).toHaveTextContent("emp_idsalary");
+});

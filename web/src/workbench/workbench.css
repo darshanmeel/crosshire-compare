@@ -4,7 +4,7 @@
 .wb-main { position: sticky; top: 0; align-self: start; max-height: calc(100vh - var(--wb-bar)); overflow: auto;
            display: flex; flex-direction: column; gap: 16px; min-width: 0; }
 .wb > .compare-bar { grid-column: 1 / -1; }      /* the bar (sticky by its own rule) spans both areas */
-@media (max-width: 1279px) { .wb { grid-template-columns: 320px minmax(0, 1fr); } }
+@media (max-width: 1365px) { .wb { grid-template-columns: 320px minmax(0, 1fr); } }   /* 1280-1365 too: the column table needs the room */
 @media (min-width: 1800px) { .wb { grid-template-columns: 420px minmax(0, 1fr); } }
 @media (max-width: 900px) {
   .wb { grid-template-columns: minmax(0, 1fr); }

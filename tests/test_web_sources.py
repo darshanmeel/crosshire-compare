@@ -144,6 +144,8 @@ def test_the_preview_is_the_first_rows_as_the_page_names_them(c):
     p = c.get("/api/sources/A/preview?n=3").json()
     assert p["columns"][:3] == ["id", "first", "last_name"] and len(p["rows"]) == 3
     assert p["rows"][0][0] == "E10001"
+    side = c.get("/api/sources").json()["sides"]["A"]                 # Rows to read after a reload: the file's own names
+    assert side["columns"][:2] == ["id", "first"] and side["file_columns"][:2] == ["emp_id", "first_name"]
 
 
 def test_nothing_picked_and_a_bad_cut_are_sentences(c):

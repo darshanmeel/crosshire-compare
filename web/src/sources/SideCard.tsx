@@ -201,7 +201,8 @@ export function SideCard({ tag, meta, compact = false, extra }: { tag: Tag; meta
   const panels = <>
     {open === "rows" && (
       <div className="card-panel" id={`${id}-rows`} role="group" aria-label="Rows to read" onKeyDown={close}>
-        <RowsToRead tag={tag} cols={cols} quickOps={src?.quick_ops ?? []} stale={stale} />
+        {/* after a page reload the card has no pick of its own yet: the loaded file's own column names stand in */}
+        <RowsToRead tag={tag} cols={!ready && loaded ? (view!.file_columns ?? []) : cols} quickOps={src?.quick_ops ?? []} stale={stale} />
       </div>
     )}
     {open === "advanced" && (

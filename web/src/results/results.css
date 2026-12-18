@@ -25,7 +25,7 @@
 /* Profile by bucket */
 .buckets .panel-body { gap: 14px; }
 .buckets .seg { max-width: 100%; }
-.buckets .seg button { height: auto; min-height: 30px; white-space: normal; text-align: left; }
+.buckets .seg button { height: auto; min-height: 36px; white-space: normal; text-align: left; }
 .bucket-line { margin: 0; font-size: 13px; color: var(--fs-text2); }
 .bucket-bar { display: flex; flex-wrap: wrap; align-items: flex-start; justify-content: space-between; gap: 10px; }
 .bucket-end { display: flex; flex-wrap: wrap; align-items: center; justify-content: flex-end; gap: 4px 16px; }

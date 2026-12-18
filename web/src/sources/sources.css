@@ -147,7 +147,7 @@
 .side-card.brief { padding: 10px 12px; gap: 4px; }
 .side-card.brief.side-a { border-left: 3px solid var(--fs-side-a-edge); }
 .side-card.brief.side-b { border-left: 3px solid var(--fs-side-b-edge); }
-.side-card.brief .in.name { height: 32px; font-size: 14px; }
+.side-card.brief .in.name { height: 36px; font-size: 14px; }
 .src-file { margin: 4px 0 0; font-family: var(--font-mono); font-size: 13px; font-weight: 500; color: var(--fs-text); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .src-facts { margin: 0; font-family: var(--font-mono); font-size: 12px; color: var(--fs-text2); font-variant-numeric: tabular-nums; overflow-wrap: anywhere; }
 .src-facts code { font-family: inherit; color: var(--fs-text); }

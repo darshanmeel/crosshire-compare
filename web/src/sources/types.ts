@@ -5,7 +5,7 @@ export type Note = { tone: Tone; text: string };
 export type FetchedView = { at: string; rows: number; capped: boolean };
 export type SideView = {
   tag: Tag; loaded: boolean; name: string; label: string; origin: string; kind: string; rows: number | null;
-  columns: string[]; cut: string; is_database: boolean; conn: string; fetched_at: string; snapshot: boolean;
+  columns: string[]; file_columns?: string[]; cut: string; is_database: boolean; conn: string; fetched_at: string; snapshot: boolean;
   caption: string; notes: Note[]; staged: string; fetched: FetchedView | null;
   sheet?: string; cell_range?: string; stop_at_blank?: boolean; skip_rows?: number; read_from?: string;
   quote?: Quote; bad_rows?: BadRows; set_aside?: SetAsideInfo | null;

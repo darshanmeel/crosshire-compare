@@ -82,7 +82,7 @@ test("the rerun command has a Copy command button that copies it whole", async (
   expect(await screen.findByText("Copied")).toBeInTheDocument();
 });
 
-test("Download selected takes the ticked files, and the count follows the ticks", async () => {
+test("Download selected takes the ticked files as one zip, and the count follows the ticks", async () => {
   vi.stubGlobal("fetch", serve([], () => FILES));
   const clicks: string[] = [];
   vi.spyOn(HTMLAnchorElement.prototype, "click").mockImplementation(function (this: HTMLAnchorElement) { clicks.push(this.getAttribute("href")!); });
@@ -92,9 +92,13 @@ test("Download selected takes the ticked files, and the count follows the ticks"
   await userEvent.click(screen.getByRole("checkbox", { name: "Select X__left_only.csv" }));
   expect(btn).toHaveAccessibleName("Download selected · 4");
   await userEvent.click(btn);
-  await waitFor(() => expect(clicks).toHaveLength(4));
-  expect(clicks.sort()).toEqual(["/api/results/r1/file/X__cell_diffs.csv", "/api/results/r1/file/X__config.json",
-                                 "/api/results/r1/file/X__left_only.csv", "/api/results/r1/file/X__report.html"]);
+  await waitFor(() => expect(clicks).toHaveLength(1));
+  const names = new URL(clicks[0], "http://x").searchParams.getAll("name");
+  expect(clicks[0]).toMatch(/^\/api\/results\/r1\/picked\.zip\?/);
+  expect(names.sort()).toEqual(["X__cell_diffs.csv", "X__config.json", "X__left_only.csv", "X__report.html"]);
+  for (const n of names.slice(1)) await userEvent.click(screen.getByRole("checkbox", { name: `Select ${n}` }));
+  await userEvent.click(screen.getByRole("button", { name: "Download selected · 1" }));   // one file goes as itself
+  expect(clicks[1]).toBe(`/api/results/r1/file/${names[0]}`);
 });
 
 test("the paired rows on request, and Everything as one zip writes the zip and hands it over", async () => {

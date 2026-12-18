@@ -28,6 +28,23 @@ def test_the_files_of_a_run_and_their_links(c):
     assert c.get(f"/api/results/19990101-000000/files").status_code == 404
 
 
+def test_the_ticked_files_come_as_one_zip_by_their_listed_names_only(c, monkeypatch):
+    import tempfile
+    made, real = [], tempfile.mkstemp
+    monkeypatch.setattr(tempfile, "mkstemp", lambda **kw: made.append(real(**kw)) or made[-1])
+    run = auto_run(c)["run"]
+    rid, pair = run["id"], run["pair"]
+    names = [f"{pair}__report.html", f"{pair}__summary.json", f"{pair}__summary.json"]   # the report built on ask; a repeat once
+    r = c.get(f"/api/results/{rid}/picked.zip", params={"name": names})
+    assert r.status_code == 200 and r.headers["content-disposition"] == f'attachment; filename="{pair}__picked.zip"'
+    with zipfile.ZipFile(io.BytesIO(r.content)) as z:
+        assert sorted(z.namelist()) == sorted(set(names))
+        assert json.loads(z.read(f"{pair}__summary.json"))["pair"] == pair
+    assert made and not Path(made[0][1]).exists()                       # the temporary zip goes once sent
+    for bad in (["..\\..\\secret.txt"], [f"{pair}__summary.json", "nope.csv"], []):
+        assert c.get(f"/api/results/{rid}/picked.zip", params={"name": bad}).status_code in (404, 422), bad
+
+
 def test_the_report_for_the_viewer_and_to_download(c):
     run = auto_run(c)["run"]
     r = c.get(f"/api/results/{run['id']}/report")
